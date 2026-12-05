@@ -99,7 +99,7 @@ const CATS=[["all","All"],["task","Tasks"],["idea","Ideas"],["note","Notes"],["e
 const CATNAME={task:"Tasks",idea:"Ideas",note:"Notes",event:"Dates",buy:"Buy"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
-let selTags=[],tagAnd=true;
+let selTags=[],tagAnd=true,tagBarOpen=false,recentTags=[];try{tagBarOpen=localStorage.getItem('sm_tagbar')==='1';recentTags=JSON.parse(localStorage.getItem('sm_recent')||'[]')}catch(e){}
 let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{},tagcolors:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
@@ -235,7 +235,21 @@ function treeRows(l){
 function setTags(n,list){const seen=new Set(),out=[];list.forEach(t=>{t=t.trim();if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()};queueSave();render()}
 function tagCounts(){const m={};all().filter(n=>!tv(n)).forEach(n=>{const seen=new Set();tagsOf(n).forEach(t=>{if(seen.has(lc(t)))return;seen.add(lc(t));(m[lc(t)]=m[lc(t)]||{name:t,c:0}).c++})});return Object.values(m).sort((a,b)=>b.c-a.c||lc(a.name).localeCompare(lc(b.name)))}
 const tagMatch=n=>{if(!selTags.length)return true;const have=new Set(tagsOf(n).map(lc));return tagAnd?selTags.every(k=>have.has(k)):selTags.some(k=>have.has(k))};
-function toggleTag(t){const k=lc(t);selTags=selTags.includes(k)?selTags.filter(x=>x!==k):selTags.concat([k]);render()}
+function toggleTag(t){const k=lc(t);if(selTags.includes(k))selTags=[];else{selTags=[k];recentTags=[t].concat(recentTags.filter(x=>lc(x)!==k)).slice(0,5);try{localStorage.setItem('sm_recent',JSON.stringify(recentTags))}catch(e){}}render()}
+function tagSheet(){
+  const tc=tagCounts(),d=document.createElement("div");d.className="dlg";
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const row=t=>'<div class="fi"><button class="pill" style="flex:1;text-align:left;'+(selTags.includes(lc(t.name))?'font-weight:800':'')+'" data-pick="'+esc(t.name)+'">'+esc(t.name)+' <small>'+t.c+'</small></button></div>';
+  const draw=q=>{
+    const f=tc.filter(t=>!q||lc(t.name).includes(lc(q))).sort((a,b)=>lc(a.name).localeCompare(lc(b.name)));
+    const rec=!q?recentTags.map(r=>tc.find(t=>lc(t.name)===lc(r))).filter(Boolean):[];
+    d.querySelector(".lst").innerHTML=(rec.length?'<div style="font-size:12px;font-weight:700;color:var(--soft)">Zuletzt benutzt</div>'+rec.map(row).join("")+'<div style="font-size:12px;font-weight:700;color:var(--soft);margin-top:8px">Alle</div>':"")+f.map(row).join("");
+  };
+  d.innerHTML='<div class="box"><h3>Zuordnung wählen</h3><input class="q" placeholder="Zuordnung suchen" style="width:100%;margin-bottom:8px"><div class="lst" style="max-height:50vh;overflow:auto"></div><div class="act"><button data-x="no">Schließen</button></div></div>';
+  d.addEventListener("click",e=>{const p=e.target.closest("[data-pick]");if(p){d.remove();toggleTag(p.dataset.pick);return}if(e.target===d||(e.target.dataset&&e.target.dataset.x==="no"))d.remove()});
+  d.querySelector(".q").addEventListener("input",e=>draw(e.target.value.trim()));
+  document.body.appendChild(d);draw("");d.querySelector(".q").focus();
+}
 function retag(old,nw){const o=lc(old);if(nw&&state.tagcolors[o]&&!state.tagcolors[lc(nw)])state.tagcolors[lc(nw)]={v:state.tagcolors[o].v,t:Date.now()};all().forEach(n=>{const cur=tagsOf(n);if(cur.some(t=>lc(t)===o)){const upd=cur.map(t=>lc(t)===o?nw:t).filter(Boolean);setTagsQuiet(n,upd)}});selTags=selTags.filter(x=>x!==o);queueSave();render()}
 function setTagsQuiet(n,list){const seen=new Set(),out=[];list.forEach(t=>{if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()}}
 const own=n=>ex(n).note||"";
@@ -266,11 +280,24 @@ function dialog(title,fields,onOk,extra){
   document.body.appendChild(d);
 }
 function tagDialog(n){
-  const known=tagCounts().map(t=>t.name);
-  dialog("Zuordnungen",[["tags","Zuordnungen, mit Komma getrennt",tagsOf(n).join(", ")]],v=>setTags(n,v.tags.split(",")),
-    known.length?'<div style="font-size:12px;color:var(--soft);margin-bottom:4px">Vorhandene, zum Hinzufügen antippen</div><div class="ccs">'+known.map(t=>'<button type="button" class="cc" style="'+tcSty(t,false)+'" data-add="'+t.replace(/"/g,"&quot;")+'">'+t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+'</button>').join("")+'</div>':"");
-  const d=document.querySelector(".dlg:last-of-type");
-  d.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();const i=d.querySelector('[data-k="tags"]');const cur=i.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.map(lc).includes(lc(b.dataset.add)))cur.push(b.dataset.add);i.value=cur.join(", ")}));
+  const known=tagCounts().map(t=>t.name),cur=tagsOf(n).slice();
+  const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const d=document.createElement("div");d.className="dlg";
+  d.innerHTML='<div class="box"><h3>Zuordnung hinzufügen</h3><input class="q" placeholder="Zuordnung suchen" style="width:100%;margin-bottom:8px"><div class="lst" style="display:flex;flex-wrap:wrap;gap:6px;max-height:45vh;overflow:auto"></div><div class="act"><button data-x="no">Schließen</button></div></div>';
+  const draw=()=>{
+    const q=d.querySelector(".q").value.trim();
+    const rest=known.filter(k=>!cur.some(c=>lc(c)===lc(k))&&(!q||lc(k).includes(lc(q))));
+    const canNew=q&&!known.some(k=>lc(k)===lc(q))&&!cur.some(c=>lc(c)===lc(q));
+    d.querySelector(".lst").innerHTML=rest.map(k=>'<button type="button" class="cc" style="'+tcSty(k,false)+'" data-add="'+esc(k)+'">+ '+esc(k)+'</button>').join("")+(canNew?'<button type="button" class="cc" data-new="1" style="font-weight:800;color:var(--mint)">+ neu anlegen: '+esc(q)+'</button>':"")+(!rest.length&&!canNew?'<span style="color:var(--soft);font-size:13px">Keine weitere Zuordnung vorhanden.</span>':"");
+  };
+  d.addEventListener("click",e=>{
+    const a=e.target.closest("[data-add]"),nw=e.target.closest("[data-new]");
+    if(a){d.remove();setTags(n,cur.concat([a.dataset.add]));return}
+    if(nw){const v=d.querySelector(".q").value.trim();d.remove();setTags(n,cur.concat([v]));return}
+    if(e.target===d||(e.target.dataset&&e.target.dataset.x==="no"))d.remove();
+  });
+  d.querySelector(".q").addEventListener("input",draw);
+  document.body.appendChild(d);draw();d.querySelector(".q").focus();
 }
 function manageTags(){
   const tc=tagCounts();
@@ -386,7 +413,10 @@ function render(){
   $("#tools").innerHTML=(tab==="task"?`<span class="seg"><button data-s="date" class="${sortBy==="date"?"on":""}">Datum${sortBy==="date"?(asc?" ↑":" ↓"):""}</button><button data-s="prio" class="${sortBy==="prio"?"on":""}">Dringlichkeit${sortBy==="prio"?(asc?" ↑":" ↓"):""}</button></span>`:"")+
     `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
   const tc=tagCounts();
-  $("#tools").innerHTML+=(tc.length?`<div class="tgr"><span>Zuordnung</span>${tc.map(t=>`<button class="pill" style="${tcSty(t.name,selTags.includes(lc(t.name)))}" data-tg="${t.name.replace(/"/g,"&quot;")}">${t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))} ${t.c}</button>`).join("")}${selTags.length?`<span class="seg"><button data-ao="and" class="${tagAnd?"on":""}">und</button><button data-ao="or" class="${!tagAnd?"on":""}">oder</button></span><button class="pill" data-tg-reset="1" style="color:var(--red)">Zurücksetzen</button>`:""}</div>`:"");
+  const esc3=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const selName=(tc.find(t=>selTags.includes(lc(t.name)))||{}).name;
+  let topT=tc.slice(0,6);if(selName&&!topT.some(t=>t.name===selName))topT=topT.concat(tc.filter(t=>t.name===selName));
+  $("#tools").innerHTML+=tc.length?`<div class="tgr"><span class="pill tbar" data-tbar="1" style="cursor:pointer">Zuordnung: <b style="color:${selName?"var(--mint)":"inherit"}">${selName?esc3(selName):"Alle"}</b> ${selName?`<span data-tg-reset="1" style="color:var(--red);font-weight:900;padding:0 4px">✕</span>`:(tagBarOpen?"▴":"▾")}</span></div>${tagBarOpen?`<div class="tgr">${topT.map(t=>`<button class="pill sm${selTags.includes(lc(t.name))?" on":""}" data-tg="${esc3(t.name)}">${esc3(t.name)} ${t.c}</button>`).join("")}${tc.length>6?`<button class="pill sm" data-tsheet="1">+${tc.length-6}</button>`:""}</div>`:""}`:"";
   let l=visible();rowInfo={};
   if(tab==="task"&&!selTags.length&&!query.trim())l=treeRows(l);
   setTimeout(loadPv,0);
@@ -410,7 +440,7 @@ function card(n){
       <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
       ${ri.info?`<div class="pill sm" data-a="collapse" style="display:inline-block;margin-top:2px;cursor:pointer;color:var(--mint)">${ri.info}</div>`:""}
       <div class="x">${marked(txt(n))}</div>
-      ${tagsOf(n).length?`<div class="tgs">${tagsOf(n).map(t=>`<button class="pill sm" style="${tcSty(t,false)}" data-tg="${t.replace(/"/g,"&quot;")}">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</button>`).join("")}</div>`:""}
+      <div class="tgs"><b style="font-size:12px;color:var(--soft)">Zuordnung</b>${tagsOf(n).map(t=>`<span class="pill sm" style="${tcSty(t,false)};display:inline-flex;gap:4px"><span data-tg="${t.replace(/"/g,"&quot;")}" style="cursor:pointer">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</span><span data-trm="${t.replace(/"/g,"&quot;")}" style="cursor:pointer;font-weight:900">✕</span></span>`).join("")}<button class="pill sm" data-a="tags" style="color:var(--mint)">+ Zuordnung</button></div>
       ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
       ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}
       ${fls(n).length?`<div class="fl"><b>Anhänge (${fls(n).length})</b>${fls(n).map(f=>`${/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name)?`<img class="pv" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}" alt="" data-pv="${f.path.replace(/"/g,"&quot;")}">`:""}<div class="fi"><a href="#" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}">${f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</a><small>${f.size>=1048576?(f.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1024))+" KB"}</small><button class="pill" data-a="rmatt" data-p="${f.path.replace(/"/g,"&quot;")}">✕</button></div>`).join("")}</div>`:""}</div></div>
@@ -423,7 +453,6 @@ function card(n){
       <button class="pill" data-a="note">${own(n)?"Notiz ändern":"Eigene Notiz"}</button>
       <button class="pill" data-a="fix">Text korrigieren</button>
       <button class="pill" data-a="attach">＋ Anhang</button>
-      <button class="pill" data-a="tags">Zuordnung</button>
       <button class="pill" data-a="trash" title="In den Papierkorb" style="color:var(--red)">Löschen</button>
       <select class="pill" data-a="move" title="Verschieben">${moveOpts}</select>
     </div></div>`;
@@ -431,6 +460,9 @@ function card(n){
 document.addEventListener("click",e=>{
   const tgb=e.target.closest("[data-tg]");if(tgb){toggleTag(tgb.dataset.tg);return}
   if(e.target.closest("[data-tg-reset]")){selTags=[];render();return}
+  if(e.target.closest("[data-tbar]")){tagBarOpen=!tagBarOpen;try{localStorage.setItem("sm_tagbar",tagBarOpen?"1":"0")}catch(x){}render();return}
+  if(e.target.closest("[data-tsheet]")){tagSheet();return}
+  const trm=e.target.closest("[data-trm]");if(trm){const c=trm.closest(".card"),nn=c&&all().find(x=>x.id===c.dataset.id);if(nn)setTags(nn,tagsOf(nn).filter(x=>lc(x)!==lc(trm.dataset.trm)));return}
   const ao=e.target.closest("[data-ao]");if(ao){tagAnd=ao.dataset.ao==="and";render();return}
   const b=e.target.closest("[data-a2]");
   if(b){
