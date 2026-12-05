@@ -41,6 +41,7 @@ select.pill{padding:2px 6px}
 mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
 .tn{font-size:12.5px;font-weight:700;color:#8a5300;margin-top:4px}.own{background:var(--mintbg);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:14px;white-space:pre-wrap}.own b{display:block;font-size:12px;color:var(--ink)}
 .dlg{position:fixed;inset:0;background:rgba(10,31,68,.55);display:flex;align-items:center;justify-content:center;z-index:9}.dlg .box{background:var(--card);border-radius:16px;padding:20px;width:min(92vw,520px);max-height:90vh;overflow:auto}.dlg h3{margin:0 0 12px}.dlg input,.dlg textarea,.dlg select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.dlg textarea{min-height:140px}.dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
+.fl{margin-top:8px;font-size:13px}.fl b{display:block;font-size:12px;color:var(--soft)}.fi{display:flex;gap:8px;align-items:center;margin-top:4px;background:var(--bg);border-radius:8px;padding:5px 8px}.fi a{flex:1;color:var(--ink);word-break:break-all}.fi small{color:var(--soft)}
 .empty{padding:40px;text-align:center;color:var(--soft)}
 .login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
 .login h1{margin:0 0 4px;font-size:24px}.login p{color:var(--soft);margin:0 0 16px}
@@ -83,6 +84,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
     <div class="grid" id="list"></div>
   </main>
 </div>
+<input type="file" id="fpick" class="hide">
 <div class="toast" id="toast"></div>
 
 <script>
@@ -93,7 +95,7 @@ const CATS=[["all","Alle"],["task","Aufgaben"],["idea","Ideen"],["note","Notizen
 const CATNAME={task:"Aufgabe",idea:"Idee",note:"Notiz",event:"Termin",buy:"Einkauf"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
-let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{}},stateSha=null,showTrash=false;
+let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
@@ -136,14 +138,14 @@ async function loadNotes(){
 }
 async function fetchState(){
   const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
-  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{}}};
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}}};
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const d=JSON.parse(b64utf8(j.content));
-  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{}}};
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{}}};
 }
 function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
-  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{}};
+  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}};
   for(const k of Object.keys(out)){
     const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
     ids.forEach(id=>{const x=(a[k]||{})[id],y=(b[k]||{})[id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
@@ -156,7 +158,7 @@ async function saveState(){
   saving=true;dirty=false;
   try{
     for(let i=0;i<3;i++){
-      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine})),...(stateSha?{sha:stateSha}:{})};
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files})),...(stateSha?{sha:stateSha}:{})};
       const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
       if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
@@ -174,6 +176,7 @@ const all=()=>notes.concat(Object.keys(state.mine).map(id=>{const e=state.mine[i
 const ex=n=>(state.extras[n.id]&&state.extras[n.id].v)||{};
 const ttl=n=>ex(n).title!==undefined?ex(n).title:n.title;
 const txt=n=>ex(n).text!==undefined?ex(n).text:n.text;
+const fls=n=>(state.files[n.id]&&state.files[n.id].v)||[];
 const own=n=>ex(n).note||"";
 function setExtra(n,k,v){state.extras[n.id]={v:{...ex(n),[k]:v},t:Date.now()};queueSave();render()}
 function addMine(title,text,category){
@@ -205,6 +208,51 @@ function newNote(){
   const cats=Object.keys(CATNAME).map(k=>'<option value="'+k+'"'+(k==="note"?" selected":"")+'>'+CATNAME[k]+'</option>').join("");
   dialog("Neue Textnotiz",[["title","Titel",""],["text","Text",""]],v=>{if(v.title.trim()||v.text.trim())addMine(v.title.trim(),v.text.trim(),v.cat||"note")},
     '<label>Ablegen unter<select data-k="cat">'+cats+'</select></label><div class="x" style="font-size:12.5px">Textnotiz, ohne Sprachmemo</div>');
+}
+let pickFor=null;
+const toB64=buf=>{let b="";const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=0x8000)b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(b)};
+const safeName=n=>n.replace(/[^A-Za-z0-9._-]/g,"_").slice(0,60)||"datei";
+async function shrink(file){
+  if(!file.type.startsWith("image/")||file.type.includes("gif"))return{blob:file,name:file.name};
+  try{
+    const bm=await createImageBitmap(file),sc=Math.min(1,1600/Math.max(bm.width,bm.height));
+    const c=document.createElement("canvas");c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);
+    c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+    const blob=await new Promise(res=>c.toBlob(res,"image/jpeg",.82));
+    return{blob,name:file.name.replace(/\.[^.]+$/,"")+".jpg"};
+  }catch(e){return{blob:file,name:file.name}}
+}
+async function uploadAtt(n,file){
+  if(file.size>40*1024*1024)return toast("Datei zu groß");
+  toast("Anhang wird hochgeladen …");
+  try{
+    const s=await shrink(file);
+    if(s.blob.size>20*1024*1024)return toast("Die Datei ist größer als 20 MB");
+    const path="anhaenge/"+n.id+"/"+Date.now()+"_"+safeName(s.name);
+    const r=await fetch(API+path.split("/").map(encodeURIComponent).join("/"),{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang",content:toB64(await s.blob.arrayBuffer())})});
+    if(!r.ok)throw new Error(r.status===403||r.status===404?"Der Schlüssel darf nicht schreiben":"HTTP "+r.status);
+    state.files[n.id]={v:fls(n).concat([{name:s.name,path,size:s.blob.size}]),t:Date.now()};
+    queueSave();render();toast("Anhang gespeichert");
+  }catch(e){toast("Anhang fehlgeschlagen: "+e.message)}
+}
+async function openAtt(f){
+  if(!f)return;
+  try{
+    const r=await fetch(API+f.path.split("/").map(encodeURIComponent).join("/"),{headers:hdr(true)});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const blob=await r.blob(),url=URL.createObjectURL(blob);
+    if(/^(image|application\/pdf|text)/.test(blob.type)){window.open(url,"_blank")}
+    else{const a=document.createElement("a");a.href=url;a.download=f.name;a.click()}
+  }catch(e){toast("Öffnen fehlgeschlagen: "+e.message)}
+}
+async function rmAtt(n,path){
+  state.files[n.id]={v:fls(n).filter(f=>f.path!==path),t:Date.now()};queueSave();render();
+  try{
+    const u=API+path.split("/").map(encodeURIComponent).join("/");
+    const g=await fetch(u,{headers:hdr(false)});if(!g.ok)return;
+    const sha=(await g.json()).sha;
+    await fetch(u,{method:"DELETE",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang entfernt",sha})});
+  }catch(e){}
 }
 /* ---------- Suche ---------- */
 const fold=s=>s.toLowerCase().replace(/ä/g,"a").replace(/ö/g,"o").replace(/ü/g,"u").replace(/ß/g,"s");
@@ -260,7 +308,8 @@ function card(n){
       <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
       <div class="x">${marked(txt(n))}</div>
       ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
-      ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}</div></div>
+      ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}
+      ${fls(n).length?`<div class="fl"><b>Anhänge (${fls(n).length})</b>${fls(n).map(f=>`<div class="fi"><a href="#" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}">${f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</a><small>${f.size>=1048576?(f.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1024))+" KB"}</small><button class="pill" data-a="rmatt" data-p="${f.path.replace(/"/g,"&quot;")}">✕</button></div>`).join("")}</div>`:""}</div></div>
     <div class="meta">
       <span>${fmt(n.recorded)}</span>
       ${c==="event"&&n.start?`<span class="pill" style="cursor:default">Termin ${fmt(n.start)}</span>`:""}
@@ -268,6 +317,7 @@ function card(n){
       ${c==="buy"?`<button class="pill" data-a="sub">${s?marked(s):"Geschäft"}</button>`:""}
       <button class="pill" data-a="note">${own(n)?"Notiz ändern":"Eigene Notiz"}</button>
       <button class="pill" data-a="fix">Text korrigieren</button>
+      <button class="pill" data-a="attach">＋ Anhang</button>
       <button class="pill" data-a="trash" title="In den Papierkorb" style="color:var(--red)">Löschen</button>
       <select class="pill" data-a="move" title="Verschieben">${moveOpts}</select>
     </div></div>`;
@@ -287,6 +337,9 @@ document.addEventListener("click",e=>{
   const s=e.target.closest("[data-s]");if(s){const k=s.dataset.s;if(sortBy===k)asc=!asc;else{sortBy=k;asc=false}render();return}
   const a=e.target.closest("[data-a]");if(!a)return;
   const n=all().find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  if(a.dataset.a==="attach"){pickFor=n;$("#fpick").value="";$("#fpick").click();return}
+  if(a.dataset.a==="openatt"){e.preventDefault();openAtt(fls(n).find(f=>f.path===a.dataset.p));return}
+  if(a.dataset.a==="rmatt"){if(confirm("Anhang entfernen?"))rmAtt(n,a.dataset.p);return}
   if(a.dataset.a==="note"){dialog("Meine Notiz",[["note","Eigene Notiz",own(n),true]],v=>setExtra(n,"note",v.note.trim()));return}
   if(a.dataset.a==="fix"){dialog("Text korrigieren",[["title","Titel",ttl(n)],["text","Text",txt(n),true]],v=>{setExtra(n,"title",v.title.trim());setExtra(n,"text",v.text.trim())});return}
   if(a.dataset.a==="trash"){setTrash(n,"trash");toast("In den Papierkorb gelegt");return}
@@ -313,7 +366,7 @@ async function refresh(manual){
 function start(){
   $("#login").classList.add("hide");$("#app").classList.remove("hide");
   let t;$("#q").addEventListener("input",e=>{query=e.target.value;clearTimeout(t);t=setTimeout(render,120)});
-  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#newn").onclick=newNote;$("#bin").onclick=()=>{showTrash=true;render()};
+  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#newn").onclick=newNote;$("#fpick").onchange=e=>{const f=e.target.files[0];if(f&&pickFor)uploadAtt(pickFor,f)};$("#bin").onclick=()=>{showTrash=true;render()};
   refresh(false);setInterval(()=>{if(!document.hidden&&!saving)refresh(false)},120000);
 }
 $("#lf").addEventListener("submit",login);
