@@ -39,6 +39,8 @@ main{max-width:1200px;margin:auto;padding:16px}
 .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:transparent;cursor:pointer;color:var(--ink)}
 select.pill{padding:2px 6px}
 mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
+.tn{font-size:12.5px;font-weight:700;color:#8a5300;margin-top:4px}.own{background:var(--mintbg);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:14px;white-space:pre-wrap}.own b{display:block;font-size:12px;color:var(--ink)}
+.dlg{position:fixed;inset:0;background:rgba(10,31,68,.55);display:flex;align-items:center;justify-content:center;z-index:9}.dlg .box{background:var(--card);border-radius:16px;padding:20px;width:min(92vw,520px);max-height:90vh;overflow:auto}.dlg h3{margin:0 0 12px}.dlg input,.dlg textarea,.dlg select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.dlg textarea{min-height:140px}.dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
 .empty{padding:40px;text-align:center;color:var(--soft)}
 .login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
 .login h1{margin:0 0 4px;font-size:24px}.login p{color:var(--soft);margin:0 0 16px}
@@ -70,6 +72,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
       <div class="logo">Sprach<b>memo</b></div>
       <input class="search" id="q" type="search" placeholder="Suchen">
       <button class="hbtn" id="sync">Aktualisieren</button>
+      <button class="hbtn" id="newn">✎ Textnotiz</button>
       <button class="hbtn" id="bin">Papierkorb</button>
       <button class="hbtn" id="out">Abmelden</button>
     </div>
@@ -90,7 +93,7 @@ const CATS=[["all","Alle"],["task","Aufgaben"],["idea","Ideen"],["note","Notizen
 const CATNAME={task:"Aufgabe",idea:"Idee",note:"Notiz",event:"Termin",buy:"Einkauf"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
-let token="",notes=[],state={done:{},moves:{},prios:{},trash:{}},stateSha=null,showTrash=false;
+let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
@@ -133,14 +136,14 @@ async function loadNotes(){
 }
 async function fetchState(){
   const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
-  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{}}};
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{}}};
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const d=JSON.parse(b64utf8(j.content));
-  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{}}};
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{}}};
 }
 function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
-  const out={done:{},moves:{},prios:{},trash:{}};
+  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{}};
   for(const k of Object.keys(out)){
     const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
     ids.forEach(id=>{const x=(a[k]||{})[id],y=(b[k]||{})[id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
@@ -153,7 +156,7 @@ async function saveState(){
   saving=true;dirty=false;
   try{
     for(let i=0;i<3;i++){
-      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash})),...(stateSha?{sha:stateSha}:{})};
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine})),...(stateSha?{sha:stateSha}:{})};
       const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
       if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
@@ -167,6 +170,17 @@ let saveTimer;const queueSave=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(
 /* ---------- Zustand je Eintrag ---------- */
 const isDone=n=>!!(state.done[n.id]&&state.done[n.id].v);
 const mv=n=>{const m=state.moves[n.id];if(!m)return[n.category,n.sub||""];const p=m.v.split("|");return[p[0],p[1]||""]};
+const all=()=>notes.concat(Object.keys(state.mine).map(id=>{const e=state.mine[id].v||{};return{id,file:"",recorded:e.recorded||"",title:e.title||"",text:e.text||"",category:e.category||"note",sub:"",prio:2,textNote:true}}));
+const ex=n=>(state.extras[n.id]&&state.extras[n.id].v)||{};
+const ttl=n=>ex(n).title!==undefined?ex(n).title:n.title;
+const txt=n=>ex(n).text!==undefined?ex(n).text:n.text;
+const own=n=>ex(n).note||"";
+function setExtra(n,k,v){state.extras[n.id]={v:{...ex(n),[k]:v},t:Date.now()};queueSave();render()}
+function addMine(title,text,category){
+  const d=new Date(),p=x=>String(x).padStart(2,"0");
+  const id="txt-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"-"+(100+Math.floor(Math.random()*900));
+  const rec=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
+  state.mine[id]={v:{title,text,category,sub:"",recorded:rec},t:Date.now()};queueSave();render()}
 const tv=n=>(state.trash[n.id]&&state.trash[n.id].v)||"";
 const cat=n=>mv(n)[0],sub=n=>mv(n)[1];
 const prio=n=>state.prios[n.id]?state.prios[n.id].v:(n.prio||2);
@@ -175,6 +189,23 @@ function setDone(n,v){state.done[n.id]={v,t:Date.now()};queueSave();render()}
 function setPrio(n,v){state.prios[n.id]={v,t:Date.now()};queueSave();render()}
 function setMove(n,c,s){state.moves[n.id]={v:c+"|"+(s||""),t:Date.now()};queueSave();render()}
 
+function dialog(title,fields,onOk,extra){
+  const d=document.createElement("div");d.className="dlg";
+  d.innerHTML='<div class="box"><h3></h3>'+fields.map(([k,l,v,multi])=>'<label>'+l+(multi?'<textarea data-k="'+k+'"></textarea>':'<input data-k="'+k+'">')+'</label>').join("")+(extra||"")+'<div class="act"><button data-x="no">Abbrechen</button><button class="go" data-x="ok">Speichern</button></div></div>';
+  d.querySelector("h3").textContent=title;
+  fields.forEach(([k,l,v])=>{d.querySelector('[data-k="'+k+'"]').value=v||""});
+  d.addEventListener("click",e=>{
+    const x=e.target.dataset&&e.target.dataset.x;
+    if(x==="no"||e.target===d)d.remove();
+    if(x==="ok"){const v={};d.querySelectorAll("[data-k]").forEach(i=>v[i.dataset.k]=i.value);d.remove();onOk(v)}
+  });
+  document.body.appendChild(d);
+}
+function newNote(){
+  const cats=Object.keys(CATNAME).map(k=>'<option value="'+k+'"'+(k==="note"?" selected":"")+'>'+CATNAME[k]+'</option>').join("");
+  dialog("Neue Textnotiz",[["title","Titel",""],["text","Text",""]],v=>{if(v.title.trim()||v.text.trim())addMine(v.title.trim(),v.text.trim(),v.cat||"note")},
+    '<label>Ablegen unter<select data-k="cat">'+cats+'</select></label><div class="x" style="font-size:12.5px">Textnotiz, ohne Sprachmemo</div>');
+}
 /* ---------- Suche ---------- */
 const fold=s=>s.toLowerCase().replace(/ä/g,"a").replace(/ö/g,"o").replace(/ü/g,"u").replace(/ß/g,"s");
 function marked(text){
@@ -185,13 +216,13 @@ function marked(text){
     out+=esc(text.slice(i,j))+"<mark>"+esc(text.slice(j,j+q.length))+"</mark>";i=j+q.length}
   return out;
 }
-const hit=n=>!query.trim()||fold(n.title+" "+n.text+" "+sub(n)).includes(fold(query.trim()));
+const hit=n=>!query.trim()||fold(ttl(n)+" "+txt(n)+" "+own(n)+" "+sub(n)).includes(fold(query.trim()));
 
 /* ---------- Darstellung ---------- */
 const fmt=s=>{if(!s)return"";const d=new Date(s);if(isNaN(d))return s;
   return s.length>10?d.toLocaleString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"})};
 function visible(){
-  let l=notes.filter(n=>!tv(n)&&hit(n)&&(tab==="all"||cat(n)===tab)&&(showDone||!isDone(n)));
+  let l=all().filter(n=>!tv(n)&&hit(n)&&(tab==="all"||cat(n)===tab)&&(showDone||!isDone(n)));
   const key=n=>sortBy==="prio"?prio(n):(n.recorded||"");
   if(tab==="task"||tab==="all"){
     l.sort((a,b)=>{
@@ -206,7 +237,7 @@ function visible(){
 function render(){
   if(showTrash)return renderTrash();
   $("#tabs").innerHTML=CATS.map(([k,l])=>{
-    const c=notes.filter(n=>!tv(n)&&!isDone(n)&&(k==="all"||cat(n)===k)).length;
+    const c=all().filter(n=>!tv(n)&&!isDone(n)&&(k==="all"||cat(n)===k)).length;
     return`<button data-t="${k}" class="${tab===k?"on":""}">${l}<small>${c}</small></button>`}).join("");
   $("#tools").innerHTML=(tab==="task"?`<span class="seg"><button data-s="date" class="${sortBy==="date"?"on":""}">Datum${sortBy==="date"?(asc?" ↑":" ↓"):""}</button><button data-s="prio" class="${sortBy==="prio"?"on":""}">Dringlichkeit${sortBy==="prio"?(asc?" ↑":" ↓"):""}</button></span>`:"")+
     `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
@@ -214,7 +245,7 @@ function render(){
   $("#list").innerHTML=l.length?l.map(card).join(""):`<div class="empty" style="grid-column:1/-1">Keine Einträge</div>`;
 }
 function renderTrash(){
-  const l=notes.filter(n=>tv(n)==="trash").sort((a,b)=>a.recorded<b.recorded?1:-1);
+  const l=all().filter(n=>tv(n)==="trash").sort((a,b)=>a.recorded<b.recorded?1:-1);
   const esc=t=>String(t||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
   $("#tabs").innerHTML=`<button data-a2="back" class="on">← Zurück</button>`;
   $("#tools").innerHTML=`<b>Papierkorb (${l.length})</b>`+(l.length?`<button class="pill" data-a2="empty" style="color:var(--red)">Papierkorb leeren</button>`:"");
@@ -226,13 +257,17 @@ function card(n){
   const moveOpts=Object.keys(CATNAME).map(k=>`<option value="${k}" ${k===c?"selected":""}>${CATNAME[k]}</option>`).join("");
   return`<div class="${cls}" data-id="${n.id}">
     <div class="row"><input type="checkbox" data-a="done" ${d?"checked":""}>
-      <div style="flex:1;min-width:0"><div class="t">${marked(n.title)}</div>
-      <div class="x">${marked(n.text)}</div></div></div>
+      <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
+      <div class="x">${marked(txt(n))}</div>
+      ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
+      ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}</div></div>
     <div class="meta">
       <span>${fmt(n.recorded)}</span>
       ${c==="event"&&n.start?`<span class="pill" style="cursor:default">Termin ${fmt(n.start)}</span>`:""}
       ${c==="task"?`<button class="pill" data-a="prio">${PRIO[prio(n)]}</button>`:""}
       ${c==="buy"?`<button class="pill" data-a="sub">${s?marked(s):"Geschäft"}</button>`:""}
+      <button class="pill" data-a="note">${own(n)?"Notiz ändern":"Eigene Notiz"}</button>
+      <button class="pill" data-a="fix">Text korrigieren</button>
       <button class="pill" data-a="trash" title="In den Papierkorb" style="color:var(--red)">Löschen</button>
       <select class="pill" data-a="move" title="Verschieben">${moveOpts}</select>
     </div></div>`;
@@ -242,8 +277,8 @@ document.addEventListener("click",e=>{
   if(b){
     const k=b.dataset.a2;
     if(k==="back"){showTrash=false;render();return}
-    if(k==="empty"){const l=notes.filter(n=>tv(n)==="trash");if(l.length&&confirm(l.length+" Einträge samt Aufnahme endgültig löschen? Das kann nicht rückgängig gemacht werden.")){const t=Date.now();l.forEach(n=>state.trash[n.id]={v:"deleted",t});queueSave();render()}return}
-    const n=notes.find(x=>x.id===b.closest(".card").dataset.id);if(!n)return;
+    if(k==="empty"){const l=all().filter(n=>tv(n)==="trash");if(l.length&&confirm(l.length+" Einträge samt Aufnahme endgültig löschen? Das kann nicht rückgängig gemacht werden.")){const t=Date.now();l.forEach(n=>state.trash[n.id]={v:"deleted",t});queueSave();render()}return}
+    const n=all().find(x=>x.id===b.closest(".card").dataset.id);if(!n)return;
     if(k==="restore")setTrash(n,"");
     if(k==="kill"&&confirm("Eintrag samt Aufnahme endgültig löschen? Das kann nicht rückgängig gemacht werden."))setTrash(n,"deleted");
     return;
@@ -251,7 +286,9 @@ document.addEventListener("click",e=>{
   const t=e.target.closest("[data-t]");if(t){tab=t.dataset.t;render();return}
   const s=e.target.closest("[data-s]");if(s){const k=s.dataset.s;if(sortBy===k)asc=!asc;else{sortBy=k;asc=false}render();return}
   const a=e.target.closest("[data-a]");if(!a)return;
-  const n=notes.find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  const n=all().find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  if(a.dataset.a==="note"){dialog("Meine Notiz",[["note","Eigene Notiz",own(n),true]],v=>setExtra(n,"note",v.note.trim()));return}
+  if(a.dataset.a==="fix"){dialog("Text korrigieren",[["title","Titel",ttl(n)],["text","Text",txt(n),true]],v=>{setExtra(n,"title",v.title.trim());setExtra(n,"text",v.text.trim())});return}
   if(a.dataset.a==="trash"){setTrash(n,"trash");toast("In den Papierkorb gelegt");return}
   if(a.dataset.a==="prio"){const o={1:2,2:3,3:1};setPrio(n,o[prio(n)])}
   if(a.dataset.a==="sub"){const v=prompt("Geschäft",sub(n));if(v!==null)setMove(n,"buy",v.trim())}
@@ -260,7 +297,7 @@ document.addEventListener("change",e=>{
   const a=e.target.closest("[data-a]");
   if(e.target.id==="sd"){showDone=e.target.checked;render();return}
   if(!a)return;
-  const n=notes.find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  const n=all().find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
   if(a.dataset.a==="done")setDone(n,e.target.checked);
   if(a.dataset.a==="move")setMove(n,e.target.value,e.target.value==="buy"?sub(n):"");
 });
@@ -276,7 +313,7 @@ async function refresh(manual){
 function start(){
   $("#login").classList.add("hide");$("#app").classList.remove("hide");
   let t;$("#q").addEventListener("input",e=>{query=e.target.value;clearTimeout(t);t=setTimeout(render,120)});
-  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#bin").onclick=()=>{showTrash=true;render()};
+  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#newn").onclick=newNote;$("#bin").onclick=()=>{showTrash=true;render()};
   refresh(false);setInterval(()=>{if(!document.hidden&&!saving)refresh(false)},120000);
 }
 $("#lf").addEventListener("submit",login);
