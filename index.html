@@ -44,6 +44,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
 .dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
 .fl{margin-top:8px;font-size:13px}.fl b{display:block;font-size:12px;color:var(--soft)}.fi{display:flex;gap:8px;align-items:center;margin-top:4px;background:var(--bg);border-radius:8px;padding:5px 8px}.fi a{flex:1;color:var(--ink);word-break:break-all}.fi small{color:var(--soft)}
 .tgr{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;margin-top:6px}.tgr>span:first-child{font-size:12px;font-weight:700;color:var(--soft)}.pill.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.pill.sm{font-size:12px;padding:1px 8px}.tgs{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.pv{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--bg);border-radius:12px;margin:6px 0;cursor:pointer;min-height:60px}
 .empty{padding:40px;text-align:center;color:var(--soft)}
 .login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
 .login h1{margin:0 0 4px;font-size:24px}.login p{color:var(--soft);margin:0 0 16px}
@@ -99,7 +100,7 @@ const CATNAME={task:"Tasks",idea:"Ideas",note:"Notes",event:"Dates",buy:"Buy"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
 let selTags=[],tagAnd=true;
-let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}},stateSha=null,showTrash=false;
+let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{},tagcolors:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
@@ -142,14 +143,14 @@ async function loadNotes(){
 }
 async function fetchState(){
   const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
-  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}}};
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{},tagcolors:{}}};
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const d=JSON.parse(b64utf8(j.content));
-  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{},tags:d.tags||{},parents:d.parents||{}}};
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{},tags:d.tags||{},parents:d.parents||{},tagcolors:d.tagcolors||{}}};
 }
 function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
-  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}};
+  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{},tagcolors:{}};
   for(const k of Object.keys(out)){
     const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
     ids.forEach(id=>{const x=(a[k]||{})[id],y=(b[k]||{})[id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
@@ -162,7 +163,7 @@ async function saveState(){
   saving=true;dirty=false;
   try{
     for(let i=0;i<3;i++){
-      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files,tags:state.tags,parents:state.parents})),...(stateSha?{sha:stateSha}:{})};
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files,tags:state.tags,parents:state.parents,tagcolors:state.tagcolors})),...(stateSha?{sha:stateSha}:{})};
       const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
       if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
@@ -183,6 +184,10 @@ const txt=n=>ex(n).text!==undefined?ex(n).text:n.text;
 const fls=n=>(state.files[n.id]&&state.files[n.id].v)||[];
 const tagsOf=n=>state.tags[n.id]?state.tags[n.id].v:(n.tags||[]);
 const lc=t=>t.toLowerCase();
+const PAL=[["#dceBff","#1e5aa8"],["#ffe8d1","#9a4a00"],["#ebddff","#5b2ba8"],["#ffdde9","#a3224f"],["#d9f5dd","#1f7a33"],["#fff3c4","#7a5c00"],["#d1f3f0","#0e6e68"],["#ffdad6","#a8281e"],["#eadccf","#6a4528"],["#dde3ee","#3d4f6e"]];
+const tcIdx=name=>{const e=state.tagcolors[lc(name)];if(e&&typeof e.v==="number")return e.v;let h=0;const k=lc(name);for(let i=0;i<k.length;i++)h=(h*31+k.charCodeAt(i))|0;return(h&0x7fffffff)%PAL.length};
+const tcSty=(name,on)=>{const[b,f]=PAL[tcIdx(name)];return on?`background:${f};color:#fff;border-color:${f}`:`background:${b};color:${f};border-color:${f}`};
+function setTagColor(name,i){state.tagcolors[lc(name)]={v:i,t:Date.now()};queueSave();render()}
 /* Unteraufgaben, bis 3 Ebenen */
 const esc2=t=>String(t||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 let collapsed=new Set(),rowInfo={};
@@ -231,7 +236,7 @@ function setTags(n,list){const seen=new Set(),out=[];list.forEach(t=>{t=t.trim()
 function tagCounts(){const m={};all().filter(n=>!tv(n)).forEach(n=>{const seen=new Set();tagsOf(n).forEach(t=>{if(seen.has(lc(t)))return;seen.add(lc(t));(m[lc(t)]=m[lc(t)]||{name:t,c:0}).c++})});return Object.values(m).sort((a,b)=>b.c-a.c||lc(a.name).localeCompare(lc(b.name)))}
 const tagMatch=n=>{if(!selTags.length)return true;const have=new Set(tagsOf(n).map(lc));return tagAnd?selTags.every(k=>have.has(k)):selTags.some(k=>have.has(k))};
 function toggleTag(t){const k=lc(t);selTags=selTags.includes(k)?selTags.filter(x=>x!==k):selTags.concat([k]);render()}
-function retag(old,nw){const o=lc(old);all().forEach(n=>{const cur=tagsOf(n);if(cur.some(t=>lc(t)===o)){const upd=cur.map(t=>lc(t)===o?nw:t).filter(Boolean);setTagsQuiet(n,upd)}});selTags=selTags.filter(x=>x!==o);queueSave();render()}
+function retag(old,nw){const o=lc(old);if(nw&&state.tagcolors[o]&&!state.tagcolors[lc(nw)])state.tagcolors[lc(nw)]={v:state.tagcolors[o].v,t:Date.now()};all().forEach(n=>{const cur=tagsOf(n);if(cur.some(t=>lc(t)===o)){const upd=cur.map(t=>lc(t)===o?nw:t).filter(Boolean);setTagsQuiet(n,upd)}});selTags=selTags.filter(x=>x!==o);queueSave();render()}
 function setTagsQuiet(n,list){const seen=new Set(),out=[];list.forEach(t=>{if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()}}
 const own=n=>ex(n).note||"";
 function setExtra(n,k,v){state.extras[n.id]={v:{...ex(n),[k]:v},t:Date.now()};queueSave();render()}
@@ -263,16 +268,18 @@ function dialog(title,fields,onOk,extra){
 function tagDialog(n){
   const known=tagCounts().map(t=>t.name);
   dialog("Zuordnungen",[["tags","Zuordnungen, mit Komma getrennt",tagsOf(n).join(", ")]],v=>setTags(n,v.tags.split(",")),
-    known.length?'<div style="font-size:12px;color:var(--soft);margin-bottom:4px">Vorhandene, zum Hinzufügen antippen</div><div class="ccs">'+known.map(t=>'<button type="button" class="cc" data-add="'+t.replace(/"/g,"&quot;")+'">'+t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+'</button>').join("")+'</div>':"");
+    known.length?'<div style="font-size:12px;color:var(--soft);margin-bottom:4px">Vorhandene, zum Hinzufügen antippen</div><div class="ccs">'+known.map(t=>'<button type="button" class="cc" style="'+tcSty(t,false)+'" data-add="'+t.replace(/"/g,"&quot;")+'">'+t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+'</button>').join("")+'</div>':"");
   const d=document.querySelector(".dlg:last-of-type");
   d.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();const i=d.querySelector('[data-k="tags"]');const cur=i.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.map(lc).includes(lc(b.dataset.add)))cur.push(b.dataset.add);i.value=cur.join(", ")}));
 }
 function manageTags(){
   const tc=tagCounts();
   const d=document.createElement("div");d.className="dlg";
-  d.innerHTML='<div class="box"><h3>Zuordnungen verwalten</h3><div style="font-size:12.5px;color:var(--soft);margin-bottom:8px">Umbenennen auf einen vorhandenen Namen legt beide zusammen.</div>'+(tc.length?tc.map(t=>'<div class="fi"><span style="flex:1">'+t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+' ('+t.c+')</span><button class="pill" data-rn="'+t.name.replace(/"/g,"&quot;")+'">Umbenennen</button><button class="pill" data-rm="'+t.name.replace(/"/g,"&quot;")+'" style="color:var(--red)">Löschen</button></div>').join(""):"<p>Es gibt noch keine Zuordnungen.</p>")+'<div class="act" style="margin-top:12px"><button data-x="no">Schließen</button></div></div>';
+  d.innerHTML='<div class="box"><h3>Zuordnungen verwalten</h3><div style="font-size:12.5px;color:var(--soft);margin-bottom:8px">Umbenennen auf einen vorhandenen Namen legt beide zusammen.</div>'+(tc.length?tc.map(t=>'<div class="fi" style="flex-wrap:wrap"><span style="flex:1;font-weight:700;color:'+PAL[tcIdx(t.name)][1]+'">'+t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+' ('+t.c+')</span><button class="pill" data-rn="'+t.name.replace(/"/g,"&quot;")+'">Umbenennen</button><button class="pill" data-rm="'+t.name.replace(/"/g,"&quot;")+'" style="color:var(--red)">Löschen</button><div style="flex-basis:100%;display:flex;gap:7px;flex-wrap:wrap;margin:4px 0 8px">'+PAL.map((p,i)=>'<button type="button" data-col="'+i+'" data-cn="'+t.name.replace(/"/g,"&quot;")+'" style="width:30px;height:30px;border-radius:50%;background:'+p[0]+';border:'+(tcIdx(t.name)===i?'3px':'1.5px')+' solid '+p[1]+';cursor:pointer;color:'+p[1]+';font-weight:900">'+(tcIdx(t.name)===i?'✓':'')+'</button>').join("")+'</div></div>').join(""):"<p>Es gibt noch keine Zuordnungen.</p>")+'<div class="act" style="margin-top:12px"><button data-x="no">Schließen</button></div></div>';
   d.addEventListener("click",e=>{
     if(e.target===d||e.target.dataset.x==="no"){d.remove();return}
+    const cb=e.target.closest("[data-col]");
+    if(cb){setTagColor(cb.dataset.cn,+cb.dataset.col);d.remove();manageTags();return}
     const rn=e.target.dataset.rn,rm=e.target.dataset.rm;
     if(rn){const v=prompt("Neuer Name",rn);if(v&&v.trim()&&v.trim()!==rn){retag(rn,v.trim());d.remove();manageTags()}}
     if(rm&&confirm('"'+rm+'" bei allen Einträgen entfernen?')){retag(rm,"");d.remove();manageTags()}
@@ -287,6 +294,52 @@ function newNote(){
   const d=document.querySelector(".dlg:last-of-type"),upd=()=>{d.querySelectorAll(".cc").forEach(b=>b.classList.toggle("sel",b.dataset.cat===cat));d.querySelector("#catinfo").textContent="Wird abgelegt unter: "+CATNAME[cat]};
   d.querySelectorAll(".cc").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();cat=b.dataset.cat;upd()}));upd();
 }
+let pickFor=null;
+const toB64=buf=>{let b="";const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=0x8000)b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(b)};
+const safeName=n=>n.replace(/[^A-Za-z0-9._-]/g,"_").slice(0,60)||"datei";
+async function shrink(file){
+  if(!file.type.startsWith("image/")||file.type.includes("gif"))return{blob:file,name:file.name};
+  try{
+    const bm=await createImageBitmap(file),sc=Math.min(1,1600/Math.max(bm.width,bm.height));
+    const c=document.createElement("canvas");c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);
+    c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+    const blob=await new Promise(res=>c.toBlob(res,"image/jpeg",.82));
+    return{blob,name:file.name.replace(/\.[^.]+$/,"")+".jpg"};
+  }catch(e){return{blob:file,name:file.name}}
+}
+async function uploadAtt(n,file){
+  if(file.size>40*1024*1024)return toast("Datei zu groß");
+  toast("Anhang wird hochgeladen …");
+  try{
+    const s=await shrink(file);
+    if(s.blob.size>20*1024*1024)return toast("Die Datei ist größer als 20 MB");
+    const path="anhaenge/"+n.id+"/"+Date.now()+"_"+safeName(s.name);
+    const r=await fetch(API+path.split("/").map(encodeURIComponent).join("/"),{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang",content:toB64(await s.blob.arrayBuffer())})});
+    if(!r.ok)throw new Error(r.status===403||r.status===404?"Der Schlüssel darf nicht schreiben":"HTTP "+r.status);
+    state.files[n.id]={v:fls(n).concat([{name:s.name,path,size:s.blob.size}]),t:Date.now()};
+    queueSave();render();toast("Anhang gespeichert");
+  }catch(e){toast("Anhang fehlgeschlagen: "+e.message)}
+}
+async function openAtt(f){
+  if(!f)return;
+  try{
+    const r=await fetch(API+f.path.split("/").map(encodeURIComponent).join("/"),{headers:hdr(true)});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const blob=await r.blob(),url=URL.createObjectURL(blob);
+    if(/^(image|application\/pdf|text)/.test(blob.type)){window.open(url,"_blank")}
+    else{const a=document.createElement("a");a.href=url;a.download=f.name;a.click()}
+  }catch(e){toast("Öffnen fehlgeschlagen: "+e.message)}
+}
+async function rmAtt(n,path){
+  state.files[n.id]={v:fls(n).filter(f=>f.path!==path),t:Date.now()};queueSave();render();
+  try{
+    const u=API+path.split("/").map(encodeURIComponent).join("/");
+    const g=await fetch(u,{headers:hdr(false)});if(!g.ok)return;
+    const sha=(await g.json()).sha;
+    await fetch(u,{method:"DELETE",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang entfernt",sha})});
+  }catch(e){}
+}
+/* ---------- Suche ---------- */
 /* ---------- Suche ---------- */
 const fold=s=>s.toLowerCase().replace(/ä/g,"a").replace(/ö/g,"o").replace(/ü/g,"u").replace(/ß/g,"s");
 function marked(text){
@@ -315,6 +368,16 @@ function visible(){
   else l.sort((a,b)=>a.recorded<b.recorded?1:-1);
   return l;
 }
+const pvCache=new Map();
+async function loadPv(){
+  for(const im of document.querySelectorAll("img[data-pv]")){
+    const p=im.dataset.pv;
+    try{
+      if(!pvCache.has(p)){const r=await fetch(API+p.split("/").map(encodeURIComponent).join("/"),{headers:hdr(true)});if(!r.ok)continue;pvCache.set(p,URL.createObjectURL(await r.blob()))}
+      im.src=pvCache.get(p);
+    }catch(e){}
+  }
+}
 function render(){
   if(showTrash)return renderTrash();
   $("#tabs").innerHTML=CATS.map(([k,l])=>{
@@ -323,9 +386,10 @@ function render(){
   $("#tools").innerHTML=(tab==="task"?`<span class="seg"><button data-s="date" class="${sortBy==="date"?"on":""}">Datum${sortBy==="date"?(asc?" ↑":" ↓"):""}</button><button data-s="prio" class="${sortBy==="prio"?"on":""}">Dringlichkeit${sortBy==="prio"?(asc?" ↑":" ↓"):""}</button></span>`:"")+
     `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
   const tc=tagCounts();
-  $("#tools").innerHTML+=(tc.length?`<div class="tgr"><span>Zuordnung</span>${tc.map(t=>`<button class="pill${selTags.includes(lc(t.name))?" on":""}" data-tg="${t.name.replace(/"/g,"&quot;")}">${t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))} ${t.c}</button>`).join("")}${selTags.length?`<span class="seg"><button data-ao="and" class="${tagAnd?"on":""}">und</button><button data-ao="or" class="${!tagAnd?"on":""}">oder</button></span><button class="pill" data-tg-reset="1" style="color:var(--red)">Zurücksetzen</button>`:""}</div>`:"");
+  $("#tools").innerHTML+=(tc.length?`<div class="tgr"><span>Zuordnung</span>${tc.map(t=>`<button class="pill" style="${tcSty(t.name,selTags.includes(lc(t.name)))}" data-tg="${t.name.replace(/"/g,"&quot;")}">${t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))} ${t.c}</button>`).join("")}${selTags.length?`<span class="seg"><button data-ao="and" class="${tagAnd?"on":""}">und</button><button data-ao="or" class="${!tagAnd?"on":""}">oder</button></span><button class="pill" data-tg-reset="1" style="color:var(--red)">Zurücksetzen</button>`:""}</div>`:"");
   let l=visible();rowInfo={};
   if(tab==="task"&&!selTags.length&&!query.trim())l=treeRows(l);
+  setTimeout(loadPv,0);
   $("#list").innerHTML=l.length?l.map(card).join(""):`<div class="empty" style="grid-column:1/-1">Keine Einträge</div>`;
 }
 function renderTrash(){
@@ -346,10 +410,10 @@ function card(n){
       <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
       ${ri.info?`<div class="pill sm" data-a="collapse" style="display:inline-block;margin-top:2px;cursor:pointer;color:var(--mint)">${ri.info}</div>`:""}
       <div class="x">${marked(txt(n))}</div>
-      ${tagsOf(n).length?`<div class="tgs">${tagsOf(n).map(t=>`<button class="pill sm" data-tg="${t.replace(/"/g,"&quot;")}">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</button>`).join("")}</div>`:""}
+      ${tagsOf(n).length?`<div class="tgs">${tagsOf(n).map(t=>`<button class="pill sm" style="${tcSty(t,false)}" data-tg="${t.replace(/"/g,"&quot;")}">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</button>`).join("")}</div>`:""}
       ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
       ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}
-      ${fls(n).length?`<div class="fl"><b>Anhänge (${fls(n).length})</b>${fls(n).map(f=>`<div class="fi"><a href="#" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}">${f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</a><small>${f.size>=1048576?(f.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1024))+" KB"}</small><button class="pill" data-a="rmatt" data-p="${f.path.replace(/"/g,"&quot;")}">✕</button></div>`).join("")}</div>`:""}</div></div>
+      ${fls(n).length?`<div class="fl"><b>Anhänge (${fls(n).length})</b>${fls(n).map(f=>`${/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name)?`<img class="pv" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}" alt="" data-pv="${f.path.replace(/"/g,"&quot;")}">`:""}<div class="fi"><a href="#" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}">${f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</a><small>${f.size>=1048576?(f.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1024))+" KB"}</small><button class="pill" data-a="rmatt" data-p="${f.path.replace(/"/g,"&quot;")}">✕</button></div>`).join("")}</div>`:""}</div></div>
     <div class="meta">
       <span>${fmt(n.recorded)}</span>
       ${c==="event"&&n.start?`<span class="pill" style="cursor:default">Termin ${fmt(n.start)}</span>`:""}
