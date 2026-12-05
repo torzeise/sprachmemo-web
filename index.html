@@ -43,6 +43,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
 .dlg{position:fixed;inset:0;background:rgba(10,31,68,.55);display:flex;align-items:center;justify-content:center;z-index:9}.dlg .box{background:var(--card);border-radius:16px;padding:20px;width:min(92vw,520px);max-height:90vh;overflow:auto}.dlg h3{margin:0 0 12px}.dlg input,.dlg textarea,.dlg select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.dlg textarea{min-height:140px}.ccs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.dlg button.cc{border:2px solid var(--line);padding:8px 14px}.dlg button.cc.sel{background:var(--ink);color:var(--bg);border-color:var(--ink)}.dlg button.cc.sel:before{content:"✓ "}
 .dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
 .fl{margin-top:8px;font-size:13px}.fl b{display:block;font-size:12px;color:var(--soft)}.fi{display:flex;gap:8px;align-items:center;margin-top:4px;background:var(--bg);border-radius:8px;padding:5px 8px}.fi a{flex:1;color:var(--ink);word-break:break-all}.fi small{color:var(--soft)}
+.tgr{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;margin-top:6px}.tgr>span:first-child{font-size:12px;font-weight:700;color:var(--soft)}.pill.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.pill.sm{font-size:12px;padding:1px 8px}.tgs{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
 .empty{padding:40px;text-align:center;color:var(--soft)}
 .login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
 .login h1{margin:0 0 4px;font-size:24px}.login p{color:var(--soft);margin:0 0 16px}
@@ -75,6 +76,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
       <input class="search" id="q" type="search" placeholder="Suchen">
       <button class="hbtn" id="sync">Aktualisieren</button>
       <button class="hbtn" id="newn">✎ Textnotiz</button>
+      <button class="hbtn" id="mtg">Zuordnungen</button>
       <button class="hbtn" id="bin">Papierkorb</button>
       <button class="hbtn" id="out">Abmelden</button>
     </div>
@@ -96,7 +98,8 @@ const CATS=[["all","All"],["task","Tasks"],["idea","Ideas"],["note","Notes"],["e
 const CATNAME={task:"Tasks",idea:"Ideas",note:"Notes",event:"Dates",buy:"Buy"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
-let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}},stateSha=null,showTrash=false;
+let selTags=[],tagAnd=true;
+let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
@@ -139,14 +142,14 @@ async function loadNotes(){
 }
 async function fetchState(){
   const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
-  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}}};
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}}};
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const d=JSON.parse(b64utf8(j.content));
-  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{}}};
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{},tags:d.tags||{}}};
 }
 function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
-  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}};
+  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}};
   for(const k of Object.keys(out)){
     const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
     ids.forEach(id=>{const x=(a[k]||{})[id],y=(b[k]||{})[id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
@@ -159,7 +162,7 @@ async function saveState(){
   saving=true;dirty=false;
   try{
     for(let i=0;i<3;i++){
-      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files})),...(stateSha?{sha:stateSha}:{})};
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files,tags:state.tags})),...(stateSha?{sha:stateSha}:{})};
       const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
       if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
@@ -178,6 +181,14 @@ const ex=n=>(state.extras[n.id]&&state.extras[n.id].v)||{};
 const ttl=n=>ex(n).title!==undefined?ex(n).title:n.title;
 const txt=n=>ex(n).text!==undefined?ex(n).text:n.text;
 const fls=n=>(state.files[n.id]&&state.files[n.id].v)||[];
+const tagsOf=n=>state.tags[n.id]?state.tags[n.id].v:(n.tags||[]);
+const lc=t=>t.toLowerCase();
+function setTags(n,list){const seen=new Set(),out=[];list.forEach(t=>{t=t.trim();if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()};queueSave();render()}
+function tagCounts(){const m={};all().filter(n=>!tv(n)).forEach(n=>{const seen=new Set();tagsOf(n).forEach(t=>{if(seen.has(lc(t)))return;seen.add(lc(t));(m[lc(t)]=m[lc(t)]||{name:t,c:0}).c++})});return Object.values(m).sort((a,b)=>b.c-a.c||lc(a.name).localeCompare(lc(b.name)))}
+const tagMatch=n=>{if(!selTags.length)return true;const have=new Set(tagsOf(n).map(lc));return tagAnd?selTags.every(k=>have.has(k)):selTags.some(k=>have.has(k))};
+function toggleTag(t){const k=lc(t);selTags=selTags.includes(k)?selTags.filter(x=>x!==k):selTags.concat([k]);render()}
+function retag(old,nw){const o=lc(old);all().forEach(n=>{const cur=tagsOf(n);if(cur.some(t=>lc(t)===o)){const upd=cur.map(t=>lc(t)===o?nw:t).filter(Boolean);setTagsQuiet(n,upd)}});selTags=selTags.filter(x=>x!==o);queueSave();render()}
+function setTagsQuiet(n,list){const seen=new Set(),out=[];list.forEach(t=>{if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()}}
 const own=n=>ex(n).note||"";
 function setExtra(n,k,v){state.extras[n.id]={v:{...ex(n),[k]:v},t:Date.now()};queueSave();render()}
 function addMine(title,text,category){
@@ -205,6 +216,25 @@ function dialog(title,fields,onOk,extra){
   });
   document.body.appendChild(d);
 }
+function tagDialog(n){
+  const known=tagCounts().map(t=>t.name);
+  dialog("Zuordnungen",[["tags","Zuordnungen, mit Komma getrennt",tagsOf(n).join(", ")]],v=>setTags(n,v.tags.split(",")),
+    known.length?'<div style="font-size:12px;color:var(--soft);margin-bottom:4px">Vorhandene, zum Hinzufügen antippen</div><div class="ccs">'+known.map(t=>'<button type="button" class="cc" data-add="'+t.replace(/"/g,"&quot;")+'">'+t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+'</button>').join("")+'</div>':"");
+  const d=document.querySelector(".dlg:last-of-type");
+  d.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();const i=d.querySelector('[data-k="tags"]');const cur=i.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.map(lc).includes(lc(b.dataset.add)))cur.push(b.dataset.add);i.value=cur.join(", ")}));
+}
+function manageTags(){
+  const tc=tagCounts();
+  const d=document.createElement("div");d.className="dlg";
+  d.innerHTML='<div class="box"><h3>Zuordnungen verwalten</h3><div style="font-size:12.5px;color:var(--soft);margin-bottom:8px">Umbenennen auf einen vorhandenen Namen legt beide zusammen.</div>'+(tc.length?tc.map(t=>'<div class="fi"><span style="flex:1">'+t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))+' ('+t.c+')</span><button class="pill" data-rn="'+t.name.replace(/"/g,"&quot;")+'">Umbenennen</button><button class="pill" data-rm="'+t.name.replace(/"/g,"&quot;")+'" style="color:var(--red)">Löschen</button></div>').join(""):"<p>Es gibt noch keine Zuordnungen.</p>")+'<div class="act" style="margin-top:12px"><button data-x="no">Schließen</button></div></div>';
+  d.addEventListener("click",e=>{
+    if(e.target===d||e.target.dataset.x==="no"){d.remove();return}
+    const rn=e.target.dataset.rn,rm=e.target.dataset.rm;
+    if(rn){const v=prompt("Neuer Name",rn);if(v&&v.trim()&&v.trim()!==rn){retag(rn,v.trim());d.remove();manageTags()}}
+    if(rm&&confirm('"'+rm+'" bei allen Einträgen entfernen?')){retag(rm,"");d.remove();manageTags()}
+  });
+  document.body.appendChild(d);
+}
 function newNote(){
   let cat="note";
   const chips=Object.keys(CATNAME).map(k=>'<button type="button" class="cc" data-cat="'+k+'">'+CATNAME[k]+'</button>').join("");
@@ -223,13 +253,13 @@ function marked(text){
     out+=esc(text.slice(i,j))+"<mark>"+esc(text.slice(j,j+q.length))+"</mark>";i=j+q.length}
   return out;
 }
-const hit=n=>!query.trim()||fold(ttl(n)+" "+txt(n)+" "+own(n)+" "+sub(n)).includes(fold(query.trim()));
+const hit=n=>!query.trim()||fold(tagsOf(n).join(" ")+" "+ttl(n)+" "+txt(n)+" "+own(n)+" "+sub(n)).includes(fold(query.trim()));
 
 /* ---------- Darstellung ---------- */
 const fmt=s=>{if(!s)return"";const d=new Date(s);if(isNaN(d))return s;
   return s.length>10?d.toLocaleString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"})};
 function visible(){
-  let l=all().filter(n=>!tv(n)&&hit(n)&&(tab==="all"||cat(n)===tab)&&(showDone||!isDone(n)));
+  let l=all().filter(n=>!tv(n)&&tagMatch(n)&&hit(n)&&(tab==="all"||cat(n)===tab)&&(showDone||!isDone(n)));
   const key=n=>sortBy==="prio"?prio(n):(n.recorded||"");
   if(tab==="task"||tab==="all"){
     l.sort((a,b)=>{
@@ -248,6 +278,8 @@ function render(){
     return`<button data-t="${k}" class="${tab===k?"on":""}">${l}<small>${c}</small></button>`}).join("");
   $("#tools").innerHTML=(tab==="task"?`<span class="seg"><button data-s="date" class="${sortBy==="date"?"on":""}">Datum${sortBy==="date"?(asc?" ↑":" ↓"):""}</button><button data-s="prio" class="${sortBy==="prio"?"on":""}">Dringlichkeit${sortBy==="prio"?(asc?" ↑":" ↓"):""}</button></span>`:"")+
     `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
+  const tc=tagCounts();
+  $("#tools").innerHTML+=(tc.length?`<div class="tgr"><span>Zuordnung</span>${tc.map(t=>`<button class="pill${selTags.includes(lc(t.name))?" on":""}" data-tg="${t.name.replace(/"/g,"&quot;")}">${t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))} ${t.c}</button>`).join("")}${selTags.length?`<span class="seg"><button data-ao="and" class="${tagAnd?"on":""}">und</button><button data-ao="or" class="${!tagAnd?"on":""}">oder</button></span><button class="pill" data-tg-reset="1" style="color:var(--red)">Zurücksetzen</button>`:""}</div>`:"");
   const l=visible();
   $("#list").innerHTML=l.length?l.map(card).join(""):`<div class="empty" style="grid-column:1/-1">Keine Einträge</div>`;
 }
@@ -266,6 +298,7 @@ function card(n){
     <div class="row"><input type="checkbox" data-a="done" ${d?"checked":""}>
       <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
       <div class="x">${marked(txt(n))}</div>
+      ${tagsOf(n).length?`<div class="tgs">${tagsOf(n).map(t=>`<button class="pill sm" data-tg="${t.replace(/"/g,"&quot;")}">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</button>`).join("")}</div>`:""}
       ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
       ${own(n)?`<div class="own"><b>Meine Notiz</b><div>${marked(own(n))}</div></div>`:""}
       ${fls(n).length?`<div class="fl"><b>Anhänge (${fls(n).length})</b>${fls(n).map(f=>`<div class="fi"><a href="#" data-a="openatt" data-p="${f.path.replace(/"/g,"&quot;")}">${f.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</a><small>${f.size>=1048576?(f.size/1048576).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1024))+" KB"}</small><button class="pill" data-a="rmatt" data-p="${f.path.replace(/"/g,"&quot;")}">✕</button></div>`).join("")}</div>`:""}</div></div>
@@ -277,11 +310,15 @@ function card(n){
       <button class="pill" data-a="note">${own(n)?"Notiz ändern":"Eigene Notiz"}</button>
       <button class="pill" data-a="fix">Text korrigieren</button>
       <button class="pill" data-a="attach">＋ Anhang</button>
+      <button class="pill" data-a="tags">Zuordnung</button>
       <button class="pill" data-a="trash" title="In den Papierkorb" style="color:var(--red)">Löschen</button>
       <select class="pill" data-a="move" title="Verschieben">${moveOpts}</select>
     </div></div>`;
 }
 document.addEventListener("click",e=>{
+  const tgb=e.target.closest("[data-tg]");if(tgb){toggleTag(tgb.dataset.tg);return}
+  if(e.target.closest("[data-tg-reset]")){selTags=[];render();return}
+  const ao=e.target.closest("[data-ao]");if(ao){tagAnd=ao.dataset.ao==="and";render();return}
   const b=e.target.closest("[data-a2]");
   if(b){
     const k=b.dataset.a2;
@@ -299,6 +336,7 @@ document.addEventListener("click",e=>{
   if(a.dataset.a==="attach"){pickFor=n;$("#fpick").value="";$("#fpick").click();return}
   if(a.dataset.a==="openatt"){e.preventDefault();openAtt(fls(n).find(f=>f.path===a.dataset.p));return}
   if(a.dataset.a==="rmatt"){if(confirm("Anhang entfernen?"))rmAtt(n,a.dataset.p);return}
+  if(a.dataset.a==="tags"){tagDialog(n);return}
   if(a.dataset.a==="note"){dialog("Meine Notiz",[["note","Eigene Notiz",own(n),true]],v=>setExtra(n,"note",v.note.trim()));return}
   if(a.dataset.a==="fix"){dialog("Text korrigieren",[["title","Titel",ttl(n)],["text","Text",txt(n),true]],v=>{setExtra(n,"title",v.title.trim());setExtra(n,"text",v.text.trim())});return}
   if(a.dataset.a==="trash"){setTrash(n,"trash");toast("In den Papierkorb gelegt");return}
@@ -325,7 +363,7 @@ async function refresh(manual){
 function start(){
   $("#login").classList.add("hide");$("#app").classList.remove("hide");
   let t;$("#q").addEventListener("input",e=>{query=e.target.value;clearTimeout(t);t=setTimeout(render,120)});
-  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#newn").onclick=newNote;$("#fpick").onchange=e=>{const f=e.target.files[0];if(f&&pickFor)uploadAtt(pickFor,f)};$("#bin").onclick=()=>{showTrash=true;render()};
+  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;$("#newn").onclick=newNote;$("#mtg").onclick=manageTags;$("#fpick").onchange=e=>{const f=e.target.files[0];if(f&&pickFor)uploadAtt(pickFor,f)};$("#bin").onclick=()=>{showTrash=true;render()};
   refresh(false);setInterval(()=>{if(!document.hidden&&!saving)refresh(false)},120000);
 }
 $("#lf").addEventListener("submit",login);
