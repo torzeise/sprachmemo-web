@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sprachmemo Einrichtung</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#0a1f44;--soft:#5b6b88;--line:#dde3ee;--mint:#1fc9a0;--red:#e5484d}
+@media(prefers-color-scheme:dark){:root{--bg:#0a1429;--card:#122042;--ink:#eaf0fb;--soft:#9fb0cf;--line:#223461;--mint:#3edbb0}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+.box{max-width:480px;margin:6vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
+h1{margin:0 0 6px;font-size:24px}p{color:var(--soft)}
+label{display:block;margin-top:14px;font-weight:600;font-size:14px}
+input{width:100%;padding:11px 12px;margin-top:6px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:10px;background:var(--mint);color:#04261d;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+.msg{margin-top:14px;min-height:22px;font-size:14px}.err{color:var(--red)}.ok{color:var(--mint)}
+small{color:var(--soft)}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Sprachmemo Einrichtung</h1>
+  <p>Einmalig durchführen. Danach meldest du dich überall mit Benutzername und Passwort an.</p>
+  <form id="f">
+    <label>GitHub Zugangsschlüssel
+      <input id="tok" type="password" autocomplete="off" required placeholder="github_pat_...">
+    </label>
+    <small>Wird nur in diesem Browser verarbeitet und mit deinem Passwort verschlüsselt abgelegt.</small>
+    <label>Benutzername<input id="u" type="text" autocapitalize="none" autocomplete="off" required></label>
+    <label>Passwort (mindestens 12 Zeichen)<input id="p1" type="password" autocomplete="new-password" required minlength="12"></label>
+    <label>Passwort wiederholen<input id="p2" type="password" autocomplete="new-password" required minlength="12"></label>
+    <button id="go">Einrichten</button>
+  </form>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const WEB="torzeise/sprachmemo-web",DATA="torzeise/sprachnotizen",ITER=250000;
+const msg=(t,c)=>{$("#msg").textContent=t;$("#msg").className="msg "+(c||"")};
+const b64=u8=>btoa(String.fromCharCode(...u8));
+const utf8b64=s=>{const u=new TextEncoder().encode(s);let b="";u.forEach(x=>b+=String.fromCharCode(x));return btoa(b)};
+async function encrypt(user,pw,obj){
+  const enc=new TextEncoder(),salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const base=await crypto.subtle.importKey("raw",enc.encode(user.trim().toLowerCase()+"\n"+pw),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:ITER,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt"]);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(obj))));
+  return{v:1,iter:ITER,salt:b64(salt),iv:b64(iv),ct:b64(ct)};
+}
+const H=t=>({"Accept":"application/vnd.github+json","Authorization":"Bearer "+t});
+$("#f").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const tok=$("#tok").value.trim(),u=$("#u").value,p=$("#p1").value;
+  if(p!==$("#p2").value)return msg("Die Passwörter sind nicht gleich.","err");
+  $("#go").disabled=true;msg("Prüfe Zugangsschlüssel …");
+  try{
+    let r=await fetch("https://api.github.com/repos/"+DATA+"/contents/notes.json",{headers:H(tok)});
+    if(!r.ok)throw new Error("Der Schlüssel darf die Notizen nicht lesen (HTTP "+r.status+").");
+    msg("Verschlüssele …");
+    const cfg=await encrypt(u,p,{token:tok});
+    const text=JSON.stringify(cfg);
+    r=await fetch("https://api.github.com/repos/"+WEB+"/contents/config.enc.json",{headers:H(tok)});
+    const sha=r.ok?(await r.json()).sha:undefined;
+    r=await fetch("https://api.github.com/repos/"+WEB+"/contents/config.enc.json",{method:"PUT",headers:{...H(tok),"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Zugang eingerichtet",content:utf8b64(text),...(sha?{sha}:{})})});
+    if(!r.ok)throw new Error("Der Schlüssel darf die Web-Seite nicht beschreiben (HTTP "+r.status+").");
+    msg("Fertig. In etwa einer Minute kannst du dich auf der Startseite anmelden.","ok");
+    $("#f").style.display="none";
+    const a=document.createElement("p");a.innerHTML='<a href="./">Zur Anmeldung</a>';$("#msg").after(a);
+  }catch(err){msg(err.message,"err");$("#go").disabled=false}
+});
+</script>
+</body>
+</html>

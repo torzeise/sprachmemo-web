@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sprachmemo</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#0a1f44;--soft:#5b6b88;--line:#dde3ee;--mint:#1fc9a0;--mintbg:#d9f7ee;--navy:#0a1f44;--red:#e5484d;--grey:#9aa6bd;--hit:#b8f0de}
+@media(prefers-color-scheme:dark){:root{--bg:#0a1429;--card:#122042;--ink:#eaf0fb;--soft:#9fb0cf;--line:#223461;--mint:#3edbb0;--mintbg:#12384a;--hit:#1b6a58}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:5}
+.bar{max-width:1200px;margin:auto;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.logo{font-weight:700;font-size:20px;letter-spacing:.3px}.logo b{color:var(--mint)}
+.search{flex:1;min-width:180px;max-width:480px;padding:9px 14px;border-radius:999px;border:0;background:#ffffff1f;color:#fff}
+.search::placeholder{color:#ffffffa8}
+.hbtn{background:transparent;border:1px solid #ffffff55;color:#fff;border-radius:999px;padding:7px 14px;cursor:pointer}
+.hbtn:hover{background:#ffffff1f}
+nav{max-width:1200px;margin:auto;padding:0 16px 10px;display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:transparent;border:0;color:#ffffffc4;padding:8px 14px;border-radius:999px;cursor:pointer}
+nav button.on{background:var(--mint);color:#04261d;font-weight:600}
+nav small{opacity:.8;margin-left:4px}
+main{max-width:1200px;margin:auto;padding:16px}
+.tools{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap;color:var(--soft);font-size:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{background:transparent;border:0;padding:5px 14px;cursor:pointer;color:var(--soft)}
+.seg button.on{background:var(--mintbg);color:var(--ink);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px 12px 18px;position:relative;overflow:hidden}
+.card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--grey)}
+.card.p1:before{background:var(--red)}.card.p2:before{background:var(--mint)}
+.card.done{opacity:.55}.card.done .t{text-decoration:line-through}
+.row{display:flex;gap:10px;align-items:flex-start}
+.row input[type=checkbox]{width:20px;height:20px;margin-top:3px;accent-color:var(--mint);flex:none}
+.t{font-weight:600}.x{color:var(--soft);font-size:14px;margin-top:2px;white-space:pre-wrap}
+.meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:13px;color:var(--soft)}
+.pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:transparent;cursor:pointer;color:var(--ink)}
+select.pill{padding:2px 6px}
+mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
+.empty{padding:40px;text-align:center;color:var(--soft)}
+.login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
+.login h1{margin:0 0 4px;font-size:24px}.login p{color:var(--soft);margin:0 0 16px}
+.login input[type=text],.login input[type=password]{width:100%;padding:11px 12px;margin:6px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.login .go{width:100%;padding:12px;border:0;border-radius:10px;background:var(--mint);color:#04261d;font-weight:700;cursor:pointer}
+.err{color:var(--red);min-height:22px;font-size:14px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none}
+.toast.on{opacity:1}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="login" class="login hide">
+  <h1>Sprach<span style="color:var(--mint)">memo</span></h1>
+  <p>Bitte anmelden</p>
+  <form id="lf">
+    <label>Benutzername<input id="u" type="text" autocomplete="username" autocapitalize="none" required></label>
+    <label>Passwort<input id="p" type="password" autocomplete="current-password" required></label>
+    <label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input id="keep" type="checkbox"> In diesem Browser angemeldet bleiben</label>
+    <button class="go" id="lgo">Anmelden</button>
+    <div class="err" id="lerr"></div>
+  </form>
+  <p style="margin:14px 0 0;font-size:13px"><a href="setup.html" style="color:var(--soft)">Erste Einrichtung</a></p>
+</div>
+
+<div id="app" class="hide">
+  <header>
+    <div class="bar">
+      <div class="logo">Sprach<b>memo</b></div>
+      <input class="search" id="q" type="search" placeholder="Suchen">
+      <button class="hbtn" id="sync">Aktualisieren</button>
+      <button class="hbtn" id="out">Abmelden</button>
+    </div>
+    <nav id="tabs"></nav>
+  </header>
+  <main>
+    <div class="tools" id="tools"></div>
+    <div class="grid" id="list"></div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const REPO="torzeise/sprachnotizen";
+const API="https://api.github.com/repos/"+REPO+"/contents/";
+const CATS=[["all","Alle"],["task","Aufgaben"],["idea","Ideen"],["note","Notizen"],["event","Termine"],["buy","Einkauf"]];
+const CATNAME={task:"Aufgabe",idea:"Idee",note:"Notiz",event:"Termin",buy:"Einkauf"};
+const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
+const $=s=>document.querySelector(s);
+let token="",notes=[],state={done:{},moves:{},prios:{}},stateSha=null;
+let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
+const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
+
+/* ---------- Anmeldung ---------- */
+const b64=u8=>btoa(String.fromCharCode(...u8));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decryptConfig(user,pw,cfg){
+  const enc=new TextEncoder();
+  const base=await crypto.subtle.importKey("raw",enc.encode(user.trim().toLowerCase()+"\n"+pw),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:unb64(cfg.salt),iterations:cfg.iter,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(cfg.iv)},key,unb64(cfg.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function login(e){
+  e.preventDefault();$("#lerr").textContent="";$("#lgo").disabled=true;$("#lgo").textContent="Prüfe …";
+  try{
+    const r=await fetch("config.enc.json",{cache:"no-store"});
+    if(!r.ok){throw new Error("noconfig")}
+    const cfg=await r.json();
+    const c=await decryptConfig($("#u").value,$("#p").value,cfg);
+    token=c.token;
+    try{(($("#keep").checked)?localStorage:sessionStorage).setItem("sm_token",token)}catch(e){}
+    start();
+  }catch(err){
+    $("#lerr").textContent=err.message==="noconfig"?"Noch nicht eingerichtet. Bitte zuerst die Einrichtung durchführen.":"Benutzername oder Passwort stimmt nicht.";
+  }finally{$("#lgo").disabled=false;$("#lgo").textContent="Anmelden"}
+}
+function logout(){try{localStorage.removeItem("sm_token");sessionStorage.removeItem("sm_token")}catch(e){}location.reload()}
+
+/* ---------- GitHub ---------- */
+const hdr=(raw)=>({"Accept":raw?"application/vnd.github.raw+json":"application/vnd.github+json","Authorization":"Bearer "+token});
+const utf8b64=s=>{const u=new TextEncoder().encode(s);let b="";u.forEach(x=>b+=String.fromCharCode(x));return btoa(b)};
+const b64utf8=s=>new TextDecoder().decode(unb64(s.replace(/\s/g,"")));
+async function loadNotes(){
+  const r=await fetch(API+"notes.json",{headers:hdr(true),cache:"no-store"});
+  if(r.status===401||r.status===403)throw new Error("auth");
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const j=await r.json();notes=(j.notes||[]);
+}
+async function fetchState(){
+  const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{}}};
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const j=await r.json();
+  const d=JSON.parse(b64utf8(j.content));
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{}}};
+}
+function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
+  const out={done:{},moves:{},prios:{}};
+  for(const k of Object.keys(out)){
+    const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
+    ids.forEach(id=>{const x=a[k][id],y=b[k][id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
+  }
+  return out;
+}
+async function loadState(){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha}
+async function saveState(){
+  if(saving){dirty=true;return}
+  saving=true;dirty=false;
+  try{
+    for(let i=0;i<3;i++){
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios})),...(stateSha?{sha:stateSha}:{})};
+      const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
+      if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
+      throw new Error("HTTP "+r.status);
+    }
+  }catch(e){toast("Speichern fehlgeschlagen");dirty=false}
+  finally{saving=false;if(dirty)saveState()}
+}
+let saveTimer;const queueSave=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(saveState,700)};
+
+/* ---------- Zustand je Eintrag ---------- */
+const isDone=n=>!!(state.done[n.id]&&state.done[n.id].v);
+const mv=n=>{const m=state.moves[n.id];if(!m)return[n.category,n.sub||""];const p=m.v.split("|");return[p[0],p[1]||""]};
+const cat=n=>mv(n)[0],sub=n=>mv(n)[1];
+const prio=n=>state.prios[n.id]?state.prios[n.id].v:(n.prio||2);
+function setDone(n,v){state.done[n.id]={v,t:Date.now()};queueSave();render()}
+function setPrio(n,v){state.prios[n.id]={v,t:Date.now()};queueSave();render()}
+function setMove(n,c,s){state.moves[n.id]={v:c+"|"+(s||""),t:Date.now()};queueSave();render()}
+
+/* ---------- Suche ---------- */
+const fold=s=>s.toLowerCase().replace(/ä/g,"a").replace(/ö/g,"o").replace(/ü/g,"u").replace(/ß/g,"s");
+function marked(text){
+  const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  if(!query.trim())return esc(text);
+  const f=fold(text),q=fold(query.trim());let out="",i=0;
+  while(true){const j=f.indexOf(q,i);if(j<0){out+=esc(text.slice(i));break}
+    out+=esc(text.slice(i,j))+"<mark>"+esc(text.slice(j,j+q.length))+"</mark>";i=j+q.length}
+  return out;
+}
+const hit=n=>!query.trim()||fold(n.title+" "+n.text+" "+sub(n)).includes(fold(query.trim()));
+
+/* ---------- Darstellung ---------- */
+const fmt=s=>{if(!s)return"";const d=new Date(s);if(isNaN(d))return s;
+  return s.length>10?d.toLocaleString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"})};
+function visible(){
+  let l=notes.filter(n=>hit(n)&&(tab==="all"||cat(n)===tab)&&(showDone||!isDone(n)));
+  const key=n=>sortBy==="prio"?prio(n):(n.recorded||"");
+  if(tab==="task"||tab==="all"){
+    l.sort((a,b)=>{
+      if(cat(a)==="task"&&cat(b)==="task"){
+        const x=sortBy==="prio"?prio(a)-prio(b):(a.recorded<b.recorded?1:-1);
+        const r=x||(a.recorded<b.recorded?1:-1);return asc?-r:r}
+      return a.recorded<b.recorded?1:-1});
+  }else if(tab==="event"){l.sort((a,b)=>(a.start||"9")<(b.start||"9")?-1:1)}
+  else l.sort((a,b)=>a.recorded<b.recorded?1:-1);
+  return l;
+}
+function render(){
+  $("#tabs").innerHTML=CATS.map(([k,l])=>{
+    const c=notes.filter(n=>!isDone(n)&&(k==="all"||cat(n)===k)).length;
+    return`<button data-t="${k}" class="${tab===k?"on":""}">${l}<small>${c}</small></button>`}).join("");
+  $("#tools").innerHTML=(tab==="task"?`<span class="seg"><button data-s="date" class="${sortBy==="date"?"on":""}">Datum${sortBy==="date"?(asc?" ↑":" ↓"):""}</button><button data-s="prio" class="${sortBy==="prio"?"on":""}">Dringlichkeit${sortBy==="prio"?(asc?" ↑":" ↓"):""}</button></span>`:"")+
+    `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
+  const l=visible();
+  $("#list").innerHTML=l.length?l.map(card).join(""):`<div class="empty" style="grid-column:1/-1">Keine Einträge</div>`;
+}
+function card(n){
+  const c=cat(n),s=sub(n),d=isDone(n);
+  const cls="card"+(d?" done":"")+(c==="task"?" p"+prio(n):"");
+  const moveOpts=Object.keys(CATNAME).map(k=>`<option value="${k}" ${k===c?"selected":""}>${CATNAME[k]}</option>`).join("");
+  return`<div class="${cls}" data-id="${n.id}">
+    <div class="row"><input type="checkbox" data-a="done" ${d?"checked":""}>
+      <div style="flex:1;min-width:0"><div class="t">${marked(n.title)}</div>
+      <div class="x">${marked(n.text)}</div></div></div>
+    <div class="meta">
+      <span>${fmt(n.recorded)}</span>
+      ${c==="event"&&n.start?`<span class="pill" style="cursor:default">Termin ${fmt(n.start)}</span>`:""}
+      ${c==="task"?`<button class="pill" data-a="prio">${PRIO[prio(n)]}</button>`:""}
+      ${c==="buy"?`<button class="pill" data-a="sub">${s?marked(s):"Geschäft"}</button>`:""}
+      <select class="pill" data-a="move" title="Verschieben">${moveOpts}</select>
+    </div></div>`;
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-t]");if(t){tab=t.dataset.t;render();return}
+  const s=e.target.closest("[data-s]");if(s){const k=s.dataset.s;if(sortBy===k)asc=!asc;else{sortBy=k;asc=false}render();return}
+  const a=e.target.closest("[data-a]");if(!a)return;
+  const n=notes.find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  if(a.dataset.a==="prio"){const o={1:2,2:3,3:1};setPrio(n,o[prio(n)])}
+  if(a.dataset.a==="sub"){const v=prompt("Geschäft",sub(n));if(v!==null)setMove(n,"buy",v.trim())}
+});
+document.addEventListener("change",e=>{
+  const a=e.target.closest("[data-a]");
+  if(e.target.id==="sd"){showDone=e.target.checked;render();return}
+  if(!a)return;
+  const n=notes.find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
+  if(a.dataset.a==="done")setDone(n,e.target.checked);
+  if(a.dataset.a==="move")setMove(n,e.target.value,e.target.value==="buy"?sub(n):"");
+});
+
+/* ---------- Start ---------- */
+async function refresh(manual){
+  try{await loadNotes();await loadState();render();if(manual)toast("Aktualisiert")}
+  catch(e){
+    if(e.message==="auth"){toast("Zugang abgelaufen, bitte neu anmelden");setTimeout(logout,1500)}
+    else toast("Laden fehlgeschlagen: "+e.message)
+  }
+}
+function start(){
+  $("#login").classList.add("hide");$("#app").classList.remove("hide");
+  let t;$("#q").addEventListener("input",e=>{query=e.target.value;clearTimeout(t);t=setTimeout(render,120)});
+  $("#sync").onclick=()=>refresh(true);$("#out").onclick=logout;
+  refresh(false);setInterval(()=>{if(!document.hidden&&!saving)refresh(false)},120000);
+}
+$("#lf").addEventListener("submit",login);
+try{token=localStorage.getItem("sm_token")||sessionStorage.getItem("sm_token")||""}catch(e){}
+if(token)start();else $("#login").classList.remove("hide");
+</script>
+</body>
+</html>
