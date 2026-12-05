@@ -99,7 +99,7 @@ const CATNAME={task:"Tasks",idea:"Ideas",note:"Notes",event:"Dates",buy:"Buy"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
 let selTags=[],tagAnd=true;
-let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}},stateSha=null,showTrash=false;
+let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}},stateSha=null,showTrash=false;
 let tab="all",query="",showDone=false,sortBy="prio",asc=false,dirty=false,saving=false;
 const store=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("on"),2200)};
@@ -142,14 +142,14 @@ async function loadNotes(){
 }
 async function fetchState(){
   const r=await fetch(API+"state.json",{headers:hdr(false),cache:"no-store"});
-  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}}};
+  if(r.status===404)return{sha:null,data:{done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}}};
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const d=JSON.parse(b64utf8(j.content));
-  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{},tags:d.tags||{}}};
+  return{sha:j.sha,data:{done:d.done||{},moves:d.moves||{},prios:d.prios||{},trash:d.trash||{},extras:d.extras||{},mine:d.mine||{},files:d.files||{},tags:d.tags||{},parents:d.parents||{}}};
 }
 function merge(a,b){ // je Eintrag gewinnt der neuere Zeitstempel
-  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{}};
+  const out={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{},tags:{},parents:{}};
   for(const k of Object.keys(out)){
     const ids=new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]);
     ids.forEach(id=>{const x=(a[k]||{})[id],y=(b[k]||{})[id];out[k][id]=!x?y:!y?x:(y.t>x.t?y:x)});
@@ -162,7 +162,7 @@ async function saveState(){
   saving=true;dirty=false;
   try{
     for(let i=0;i<3;i++){
-      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files,tags:state.tags})),...(stateSha?{sha:stateSha}:{})};
+      const body={message:"Zustand aus Web",content:utf8b64(JSON.stringify({v:1,done:state.done,moves:state.moves,prios:state.prios,trash:state.trash,extras:state.extras,mine:state.mine,files:state.files,tags:state.tags,parents:state.parents})),...(stateSha?{sha:stateSha}:{})};
       const r=await fetch(API+"state.json",{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify(body)});
       if(r.ok){const j=await r.json();stateSha=j.content.sha;break}
       if(r.status===409||r.status===422){const s=await fetchState();state=merge(state,s.data);stateSha=s.sha;continue}
@@ -183,6 +183,50 @@ const txt=n=>ex(n).text!==undefined?ex(n).text:n.text;
 const fls=n=>(state.files[n.id]&&state.files[n.id].v)||[];
 const tagsOf=n=>state.tags[n.id]?state.tags[n.id].v:(n.tags||[]);
 const lc=t=>t.toLowerCase();
+/* Unteraufgaben, bis 3 Ebenen */
+const esc2=t=>String(t||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let collapsed=new Set(),rowInfo={};
+function treeData(){
+  const tasks=all().filter(n=>!tv(n)&&cat(n)==="task"),ids=new Set(tasks.map(n=>n.id));
+  const vp=id=>{const p=state.parents[id]&&state.parents[id].v;return p&&p!==id&&ids.has(p)?p:null};
+  const depth=id=>{let d=0,cur=id;const seen=new Set([id]);for(;;){const p=vp(cur);if(!p)break;if(seen.has(p)||d>6)return 99;seen.add(p);d++;cur=p}return d};
+  const eff={};tasks.forEach(n=>{const p=vp(n.id);if(p&&depth(n.id)<=3)eff[n.id]=p});
+  const kids={};tasks.filter(n=>eff[n.id]).forEach(n=>{(kids[eff[n.id]]=kids[eff[n.id]]||[]).push(n)});
+  Object.values(kids).forEach(l=>l.sort((a,b)=>a.recorded<b.recorded?-1:1));
+  const desc=id=>(kids[id]||[]).flatMap(k=>[k].concat(desc(k.id)));
+  const height=id=>(kids[id]||[]).reduce((m,k)=>Math.max(m,1+height(k.id)),0);
+  return{tasks,eff,kids,desc,height};
+}
+function setParent(n,p){state.parents[n.id]={v:p,t:Date.now()};queueSave();render()}
+function parentDialog(n){
+  const T=treeData(),blocked=new Set([n.id].concat(T.desc(n.id).map(x=>x.id))),h=T.height(n.id);
+  const flat=[];const walk=(x,d)=>{flat.push([x,d]);(T.kids[x.id]||[]).forEach(k=>walk(k,d+1))};
+  T.tasks.filter(x=>!T.eff[x.id]).sort((a,b)=>a.recorded<b.recorded?1:-1).forEach(x=>walk(x,0));
+  const d=document.createElement("div");d.className="dlg";
+  d.innerHTML='<div class="box"><h3>Unteraufgabe von ...</h3><div style="font-size:12.5px;color:var(--soft);margin-bottom:8px">Bis zu 3 Ebenen sind möglich.</div>'+
+    (T.eff[n.id]?'<button class="pill" data-pp="" style="color:var(--red);margin-bottom:8px">Aus der Unteraufgabe lösen, wieder eigenständig</button>':"")+
+    flat.map(([x,dp])=>{const ok=!blocked.has(x.id)&&dp+1+h<=3;return'<div class="fi" style="margin-left:'+dp*16+'px"><button class="pill" '+(ok?'data-pp="'+x.id+'"':'disabled style="opacity:.45"')+'>'+esc2(ttl(x)||txt(x).slice(0,40))+(T.eff[n.id]===x.id?" ✓":"")+'</button></div>'}).join("")+
+    '<div class="act"><button data-x="no">Schließen</button></div></div>';
+  d.addEventListener("click",e=>{
+    const pp=e.target.closest("[data-pp]");
+    if(pp){d.remove();setParent(n,pp.dataset.pp);return}
+    if(e.target===d||(e.target.dataset&&e.target.dataset.x==="no"))d.remove();
+  });
+  document.body.appendChild(d);
+}
+function treeRows(l){
+  const T=treeData();rowInfo={};
+  const doneSet=n=>isDone(n);
+  const out=[];
+  const walk=(n,d)=>{
+    const all_=T.desc(n.id);
+    rowInfo[n.id]={d,info:all_.length?all_.filter(doneSet).length+" von "+all_.length+" erledigt"+(collapsed.has(n.id)?" ▸":" ▾"):"",hasKids:all_.length>0,parent:T.eff[n.id]};
+    out.push(n);
+    if(!collapsed.has(n.id))(T.kids[n.id]||[]).forEach(k=>walk(k,d+1));
+  };
+  l.filter(n=>{const p=T.eff[n.id];return !p||(!showDone&&isDone(T.tasks.find(x=>x.id===p)||{}))}).forEach(n=>walk(n,0));
+  return out;
+}
 function setTags(n,list){const seen=new Set(),out=[];list.forEach(t=>{t=t.trim();if(t&&!seen.has(lc(t))){seen.add(lc(t));out.push(t)}});state.tags[n.id]={v:out,t:Date.now()};queueSave();render()}
 function tagCounts(){const m={};all().filter(n=>!tv(n)).forEach(n=>{const seen=new Set();tagsOf(n).forEach(t=>{if(seen.has(lc(t)))return;seen.add(lc(t));(m[lc(t)]=m[lc(t)]||{name:t,c:0}).c++})});return Object.values(m).sort((a,b)=>b.c-a.c||lc(a.name).localeCompare(lc(b.name)))}
 const tagMatch=n=>{if(!selTags.length)return true;const have=new Set(tagsOf(n).map(lc));return tagAnd?selTags.every(k=>have.has(k)):selTags.some(k=>have.has(k))};
@@ -280,7 +324,8 @@ function render(){
     `<label><input type="checkbox" id="sd" ${showDone?"checked":""}> Erledigte zeigen</label>`;
   const tc=tagCounts();
   $("#tools").innerHTML+=(tc.length?`<div class="tgr"><span>Zuordnung</span>${tc.map(t=>`<button class="pill${selTags.includes(lc(t.name))?" on":""}" data-tg="${t.name.replace(/"/g,"&quot;")}">${t.name.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))} ${t.c}</button>`).join("")}${selTags.length?`<span class="seg"><button data-ao="and" class="${tagAnd?"on":""}">und</button><button data-ao="or" class="${!tagAnd?"on":""}">oder</button></span><button class="pill" data-tg-reset="1" style="color:var(--red)">Zurücksetzen</button>`:""}</div>`:"");
-  const l=visible();
+  let l=visible();rowInfo={};
+  if(tab==="task"&&!selTags.length&&!query.trim())l=treeRows(l);
   $("#list").innerHTML=l.length?l.map(card).join(""):`<div class="empty" style="grid-column:1/-1">Keine Einträge</div>`;
 }
 function renderTrash(){
@@ -294,9 +339,12 @@ function card(n){
   const c=cat(n),s=sub(n),d=isDone(n);
   const cls="card"+(d?" done":"")+(c==="task"?" p"+prio(n):"");
   const moveOpts=Object.keys(CATNAME).map(k=>`<option value="${k}" ${k===c?"selected":""}>${CATNAME[k]}</option>`).join("");
-  return`<div class="${cls}" data-id="${n.id}">
+  const ri=rowInfo[n.id]||{d:0,info:""};
+  const sty=tab==="task"&&rowInfo[n.id]?`style="grid-column:1/-1;margin-left:${ri.d*20}px"`:"";
+  return`<div class="${cls}" data-id="${n.id}" ${sty}>
     <div class="row"><input type="checkbox" data-a="done" ${d?"checked":""}>
       <div style="flex:1;min-width:0"><div class="t">${marked(ttl(n))}</div>
+      ${ri.info?`<div class="pill sm" data-a="collapse" style="display:inline-block;margin-top:2px;cursor:pointer;color:var(--mint)">${ri.info}</div>`:""}
       <div class="x">${marked(txt(n))}</div>
       ${tagsOf(n).length?`<div class="tgs">${tagsOf(n).map(t=>`<button class="pill sm" data-tg="${t.replace(/"/g,"&quot;")}">${t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</button>`).join("")}</div>`:""}
       ${n.textNote?`<div class="tn">✎ Textnotiz, ohne Sprachmemo</div>`:""}
@@ -305,6 +353,7 @@ function card(n){
     <div class="meta">
       <span>${fmt(n.recorded)}</span>
       ${c==="event"&&n.start?`<span class="pill" style="cursor:default">Termin ${fmt(n.start)}</span>`:""}
+      ${c==="task"?`<button class="pill" data-a="parent">${ri.parent?"Unteraufgabe ▾":"Unteraufgabe von ..."}</button>`:""}
       ${c==="task"?`<button class="pill" data-a="prio">${PRIO[prio(n)]}</button>`:""}
       ${c==="buy"?`<button class="pill" data-a="sub">${s?marked(s):"Geschäft"}</button>`:""}
       <button class="pill" data-a="note">${own(n)?"Notiz ändern":"Eigene Notiz"}</button>
@@ -337,6 +386,8 @@ document.addEventListener("click",e=>{
   if(a.dataset.a==="openatt"){e.preventDefault();openAtt(fls(n).find(f=>f.path===a.dataset.p));return}
   if(a.dataset.a==="rmatt"){if(confirm("Anhang entfernen?"))rmAtt(n,a.dataset.p);return}
   if(a.dataset.a==="tags"){tagDialog(n);return}
+  if(a.dataset.a==="parent"){parentDialog(n);return}
+  if(a.dataset.a==="collapse"){collapsed.has(n.id)?collapsed.delete(n.id):collapsed.add(n.id);render();return}
   if(a.dataset.a==="note"){dialog("Meine Notiz",[["note","Eigene Notiz",own(n),true]],v=>setExtra(n,"note",v.note.trim()));return}
   if(a.dataset.a==="fix"){dialog("Text korrigieren",[["title","Titel",ttl(n)],["text","Text",txt(n),true]],v=>{setExtra(n,"title",v.title.trim());setExtra(n,"text",v.text.trim())});return}
   if(a.dataset.a==="trash"){setTrash(n,"trash");toast("In den Papierkorb gelegt");return}
@@ -348,7 +399,7 @@ document.addEventListener("change",e=>{
   if(e.target.id==="sd"){showDone=e.target.checked;render();return}
   if(!a)return;
   const n=all().find(x=>x.id===a.closest(".card").dataset.id);if(!n)return;
-  if(a.dataset.a==="done")setDone(n,e.target.checked);
+  if(a.dataset.a==="done"){const T=treeData(),open=e.target.checked?T.desc(n.id).filter(x=>!isDone(x)).length:0;if(open&&!confirm("Es "+(open===1?"ist noch 1 Unteraufgabe":"sind noch "+open+" Unteraufgaben")+" offen. Trotzdem als erledigt markieren?")){e.target.checked=false;return}setDone(n,e.target.checked)}
   if(a.dataset.a==="move")setMove(n,e.target.value,e.target.value==="buy"?sub(n):"");
 });
 
