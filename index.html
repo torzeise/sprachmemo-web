@@ -40,7 +40,8 @@ main{max-width:1200px;margin:auto;padding:16px}
 select.pill{padding:2px 6px}
 mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
 .tn{font-size:12.5px;font-weight:700;color:#8a5300;margin-top:4px}.own{background:var(--mintbg);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:14px;white-space:pre-wrap}.own b{display:block;font-size:12px;color:var(--ink)}
-.dlg{position:fixed;inset:0;background:rgba(10,31,68,.55);display:flex;align-items:center;justify-content:center;z-index:9}.dlg .box{background:var(--card);border-radius:16px;padding:20px;width:min(92vw,520px);max-height:90vh;overflow:auto}.dlg h3{margin:0 0 12px}.dlg input,.dlg textarea,.dlg select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.dlg textarea{min-height:140px}.dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
+.dlg{position:fixed;inset:0;background:rgba(10,31,68,.55);display:flex;align-items:center;justify-content:center;z-index:9}.dlg .box{background:var(--card);border-radius:16px;padding:20px;width:min(92vw,520px);max-height:90vh;overflow:auto}.dlg h3{margin:0 0 12px}.dlg input,.dlg textarea,.dlg select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.dlg textarea{min-height:140px}.ccs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.dlg button.cc{border:2px solid var(--line);padding:8px 14px}.dlg button.cc.sel{background:var(--ink);color:var(--bg);border-color:var(--ink)}.dlg button.cc.sel:before{content:"✓ "}
+.dlg .act{display:flex;gap:10px;justify-content:flex-end}.dlg button{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-weight:600}.dlg button.go{background:var(--mint);border-color:var(--mint);color:#04261d}
 .fl{margin-top:8px;font-size:13px}.fl b{display:block;font-size:12px;color:var(--soft)}.fi{display:flex;gap:8px;align-items:center;margin-top:4px;background:var(--bg);border-radius:8px;padding:5px 8px}.fi a{flex:1;color:var(--ink);word-break:break-all}.fi small{color:var(--soft)}
 .empty{padding:40px;text-align:center;color:var(--soft)}
 .login{max-width:380px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px}
@@ -91,8 +92,8 @@ mark{background:var(--hit);color:inherit;border-radius:3px;padding:0 1px}
 "use strict";
 const REPO="torzeise/sprachnotizen";
 const API="https://api.github.com/repos/"+REPO+"/contents/";
-const CATS=[["all","Alle"],["task","Aufgaben"],["idea","Ideen"],["note","Notizen"],["event","Termine"],["buy","Einkauf"]];
-const CATNAME={task:"Aufgabe",idea:"Idee",note:"Notiz",event:"Termin",buy:"Einkauf"};
+const CATS=[["all","All"],["task","Tasks"],["idea","Ideas"],["note","Notes"],["event","Dates"],["buy","Buy"]];
+const CATNAME={task:"Tasks",idea:"Ideas",note:"Notes",event:"Dates",buy:"Buy"};
 const PRIO={1:"sehr dringend",2:"mittel",3:"demnächst"};
 const $=s=>document.querySelector(s);
 let token="",notes=[],state={done:{},moves:{},prios:{},trash:{},extras:{},mine:{},files:{}},stateSha=null,showTrash=false;
@@ -205,54 +206,12 @@ function dialog(title,fields,onOk,extra){
   document.body.appendChild(d);
 }
 function newNote(){
-  const cats=Object.keys(CATNAME).map(k=>'<option value="'+k+'"'+(k==="note"?" selected":"")+'>'+CATNAME[k]+'</option>').join("");
-  dialog("Neue Textnotiz",[["title","Titel",""],["text","Text",""]],v=>{if(v.title.trim()||v.text.trim())addMine(v.title.trim(),v.text.trim(),v.cat||"note")},
-    '<label>Ablegen unter<select data-k="cat">'+cats+'</select></label><div class="x" style="font-size:12.5px">Textnotiz, ohne Sprachmemo</div>');
-}
-let pickFor=null;
-const toB64=buf=>{let b="";const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=0x8000)b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(b)};
-const safeName=n=>n.replace(/[^A-Za-z0-9._-]/g,"_").slice(0,60)||"datei";
-async function shrink(file){
-  if(!file.type.startsWith("image/")||file.type.includes("gif"))return{blob:file,name:file.name};
-  try{
-    const bm=await createImageBitmap(file),sc=Math.min(1,1600/Math.max(bm.width,bm.height));
-    const c=document.createElement("canvas");c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);
-    c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
-    const blob=await new Promise(res=>c.toBlob(res,"image/jpeg",.82));
-    return{blob,name:file.name.replace(/\.[^.]+$/,"")+".jpg"};
-  }catch(e){return{blob:file,name:file.name}}
-}
-async function uploadAtt(n,file){
-  if(file.size>40*1024*1024)return toast("Datei zu groß");
-  toast("Anhang wird hochgeladen …");
-  try{
-    const s=await shrink(file);
-    if(s.blob.size>20*1024*1024)return toast("Die Datei ist größer als 20 MB");
-    const path="anhaenge/"+n.id+"/"+Date.now()+"_"+safeName(s.name);
-    const r=await fetch(API+path.split("/").map(encodeURIComponent).join("/"),{method:"PUT",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang",content:toB64(await s.blob.arrayBuffer())})});
-    if(!r.ok)throw new Error(r.status===403||r.status===404?"Der Schlüssel darf nicht schreiben":"HTTP "+r.status);
-    state.files[n.id]={v:fls(n).concat([{name:s.name,path,size:s.blob.size}]),t:Date.now()};
-    queueSave();render();toast("Anhang gespeichert");
-  }catch(e){toast("Anhang fehlgeschlagen: "+e.message)}
-}
-async function openAtt(f){
-  if(!f)return;
-  try{
-    const r=await fetch(API+f.path.split("/").map(encodeURIComponent).join("/"),{headers:hdr(true)});
-    if(!r.ok)throw new Error("HTTP "+r.status);
-    const blob=await r.blob(),url=URL.createObjectURL(blob);
-    if(/^(image|application\/pdf|text)/.test(blob.type)){window.open(url,"_blank")}
-    else{const a=document.createElement("a");a.href=url;a.download=f.name;a.click()}
-  }catch(e){toast("Öffnen fehlgeschlagen: "+e.message)}
-}
-async function rmAtt(n,path){
-  state.files[n.id]={v:fls(n).filter(f=>f.path!==path),t:Date.now()};queueSave();render();
-  try{
-    const u=API+path.split("/").map(encodeURIComponent).join("/");
-    const g=await fetch(u,{headers:hdr(false)});if(!g.ok)return;
-    const sha=(await g.json()).sha;
-    await fetch(u,{method:"DELETE",headers:{...hdr(false),"Content-Type":"application/json"},body:JSON.stringify({message:"Anhang entfernt",sha})});
-  }catch(e){}
+  let cat="note";
+  const chips=Object.keys(CATNAME).map(k=>'<button type="button" class="cc" data-cat="'+k+'">'+CATNAME[k]+'</button>').join("");
+  dialog("Neue Textnotiz",[["title","Titel",""],["text","Text",""]],v=>{if(v.title.trim()||v.text.trim())addMine(v.title.trim(),v.text.trim(),cat)},
+    '<div style="font-size:13px;font-weight:600;color:var(--soft)">Ablegen unter</div><div class="ccs">'+chips+'</div><div id="catinfo" style="font-weight:700;margin:6px 0 12px"></div><div class="x" style="font-size:12.5px">Textnotiz, ohne Sprachmemo</div>');
+  const d=document.querySelector(".dlg:last-of-type"),upd=()=>{d.querySelectorAll(".cc").forEach(b=>b.classList.toggle("sel",b.dataset.cat===cat));d.querySelector("#catinfo").textContent="Wird abgelegt unter: "+CATNAME[cat]};
+  d.querySelectorAll(".cc").forEach(b=>b.addEventListener("click",e=>{e.stopPropagation();cat=b.dataset.cat;upd()}));upd();
 }
 /* ---------- Suche ---------- */
 const fold=s=>s.toLowerCase().replace(/ä/g,"a").replace(/ö/g,"o").replace(/ü/g,"u").replace(/ß/g,"s");
